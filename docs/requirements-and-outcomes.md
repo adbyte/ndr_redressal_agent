@@ -151,22 +151,23 @@ Notable test cases include 21 conversations with no customer turns, 11 address c
 - Scheduling outside the stated date/slot rules or bypassing pincode serviceability.
 - Fully autonomous handling when customer intent, policy, or TMS state is ambiguous; route these cases to a human instead.
 
-Decision	Chosen approach
-Product	NDR Recovery Engine
-Architecture	Event-driven modular monolith
-Backend	FastAPI
-Frontend	Next.js + TypeScript
-Database	PostgreSQL
-AI orchestration	Explicit Python state machine
-LLM	Gemini API with provider abstraction
-Local inference	Ollama/Qwen3
-PII	Local extraction and redaction boundary
-TMS integration	Async HTTP client
-Reliability	Retry, backoff, shared rate limiter, idempotency
-Background work	Persistent workers and outbox
-Customer channel	Custom web chat for assessment
-Operations	Human-supervised control center
-Evaluation	300 gold cases + locked holdout + fault injection
-Deployment	Public live application
-Fine-tuning	Not required
+## Architecture direction
+
+| Area | Chosen approach |
+|---|---|
+| Product | NDR Recovery Engine |
+| Architecture | Event-driven modular monolith |
+| Backend | FastAPI |
+| Frontend | Next.js + TypeScript |
+| Database | PostgreSQL in deployment; SQLite for local development |
+| AI orchestration | Explicit Python state machine |
+| Language model | Optional provider abstraction; first release uses deterministic flows unless a safe provider is configured |
+| PII | Local extraction and redaction boundary |
+| TMS integration | Async HTTP client |
+| Reliability | Retry/backoff, shared rate limiter, idempotency |
+| Background work | Persistent polling/reminder worker; durable action ledger |
+| Customer channel | Custom web chat for assessment |
+| Operations | Human-supervised control center |
+| Evaluation | 300 gold cases, outcome breakdown, and write-failure tests |
+| Fine-tuning | Not required |
 
