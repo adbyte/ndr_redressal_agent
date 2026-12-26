@@ -281,3 +281,21 @@ export function DetailList({ items }: { items: Array<[string, ReactNode]> }) {
     </dl>
   );
 }
+
+export function decisionSummary(detail: Record<string, unknown>): string {
+  const labels = Object.entries(detail)
+    .filter(([, value]) => value != null && typeof value !== "object" && value !== "unknown")
+    .map(([key, value]) => {
+      if (key === "version") return "Proposal #" + String(value);
+      if (key === "latency_ms") return String(value) + " ms";
+      return prettyKey(key) + " " + String(value).replaceAll("_", " ");
+    });
+  const model = detail.llm;
+  if (model && typeof model === "object") {
+    const { confidence, outcome, model: name } = model as Record<string, unknown>;
+    if (typeof name === "string") labels.push(name);
+    if (typeof confidence === "number") labels.push(Math.round(confidence * 100) + "% confidence");
+    if (typeof outcome === "string") labels.push(prettyKey(outcome));
+  }
+  return labels.join(" · ");
+}

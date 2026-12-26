@@ -70,7 +70,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Demo Lab",
     group: "Insights",
     title: "Demo Lab",
-    description: "Run labelled scenarios against the real sandbox or the local timeout fixture.",
+    description: "Start a failed delivery and reply as the customer.",
   },
   {
     id: "settings",

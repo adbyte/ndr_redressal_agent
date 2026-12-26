@@ -73,3 +73,7 @@ The original console counted a completed action as a rescue. The updated poller
 records matched DELIVERED snapshots. Tests distinguish a completed action from
 delivery and ensure an already delivered shipment is not counted again. Live
 delivery completion still requires downstream data from the sandbox.
+
+## 26 December 2026 · Conversation agent
+
+The interactive agent now supports five demo presets and isolated practice. Local release checks and a live-model simulation are recorded in TEST_REPORT.md. Sandbox creation returned repeated HTTP 500 errors during the inbox refill. Hosted checks and downstream delivery outcome measurement remain open.

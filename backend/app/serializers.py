@@ -54,6 +54,8 @@ def redact_mapping(value: Any, *, parent_key: str | None = None) -> Any:
         result: dict[str, Any] = {}
         for key, item in value.items():
             lowered = str(key).lower()
+            if lowered == "order_ciphertext":
+                continue
             if lowered in SENSITIVE_KEYS and item not in (None, ""):
                 if lowered in {"payment_link", "url"}:
                     result[key] = "[PAYMENT LINK]"

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app import llm
+from app import dialogue, llm, order_context, practice
 from app.config import settings
 from app.models import (
     ActionRecord,
@@ -42,6 +42,16 @@ def _tms_client(api_key: str) -> TmsClient:
     )
 
 
+def _courier(db: Session, conversation: Conversation) -> Any:
+    if db.info.get("practice"):
+        return practice.PracticeCourier()
+    return _tms_client(decrypt_secret(conversation.tms_key_ciphertext or ""))
+
+
+class StaleProposal(Exception):
+    pass
+
+
 class ConversationNotFound(Exception):
     pass
 
@@ -67,11 +77,12 @@ COPY = {
         "clarify_refused": "Just to confirm: should we schedule another delivery attempt, or return the order?",
         "done_reattempt": "Confirmed. Your re-attempt is scheduled for {date}, {slot}.",
         "done_address": "Thanks for confirming. Your address update has been verified in the delivery system.",
-        "done_prepaid": "Confirmed. The order has been switched to prepaid. The delivery team will share the payment link.",
+        "done_prepaid": "Confirmed. The order has been switched to prepaid. Please wait for a verified payment link.",
         "done_prepaid_link": "Confirmed. The order has been switched to prepaid. Complete payment here: {link}",
         "done_rto": "Understood. The order has been marked for return.",
         "done_optout": "You are opted out and won't receive further delivery messages.",
         "no_promise": "I can't offer or promise a discount or refund. I can help arrange another delivery attempt or return the order.",
+        "amount_unavailable": "The delivery record doesn’t show the order total. Please check your order confirmation or the store’s order details.",
         "abuse": "I’m sorry this has been frustrating. I’ll close this chat and pass it to our support team.",
         "redirect": "I can help with this delivery. Would you like to reschedule, correct the address, or return the order?",
         "not_understood": "I want to make sure I get this right. Could you tell me what you’d like me to change?",
@@ -92,9 +103,9 @@ COPY = {
         "start_refused": "Namaste, main Dellivery support se hoon. Main aapki pichhli delivery ke baare mein pooch raha hoon. Kya aap ab bhi order lena chahenge, ya ise wapas bhej dein?",
         "ask_day_slot": "Kaunsa din theek rahega, aur morning, afternoon ya evening?",
         "ask_day": "Samay note kar liya hai. Kaunsa din aapke liye theek rahega?",
-        "ask_slot": "Kaunsa slot chahiye: morning, afternoon ya evening?",
-        "ask_valid_date": "Aaj se agle 3 din ke andar, Sunday ke alawa, morning/afternoon/evening slot chunein.",
-        "confirm_reattempt": "Confirm karein: {date} ko {slot} slot mein delivery schedule karein?",
+        "ask_slot": "Aapke liye subah, dopahar ya shaam mein se kaunsa samay behtar rahega?",
+        "ask_valid_date": "Maaf kijiye, is din delivery nahi ho sakti. Sunday ko delivery nahi hoti. Inmein se kaunsi tareekh theek rahegi?",
+        "confirm_reattempt": "Kya main {date} ko {slot} ke liye delivery confirm kar doon?",
         "ask_address": "Apna house ya flat number aur street ya building ka naam bata dijiye.",
         "ask_pincode": "Is address ka 6-digit PIN code bata dijiye.",
         "ask_landmark": "Courier ko address dhoondhne ke liye paas ka landmark bhejein.",
@@ -102,16 +113,17 @@ COPY = {
         "confirm_prepaid": "Confirm karein ki aap order prepaid karna chahte hain?",
         "confirm_rto": "Confirm karein ki order return karna hai?",
         "clarify_refused": "Confirm karein: kya hum dobara delivery try karein ya order return karein?",
-        "done_reattempt": "Confirm ho gaya. Delivery {date}, {slot} ke liye schedule hai.",
+        "done_reattempt": "Shukriya! Aapki delivery {date} ko {slot} ke liye schedule ho gayi hai.",
         "done_address": "Confirm ho gaya. Address update delivery team ko bhej diya hai.",
-        "done_prepaid": "Confirm ho gaya. Order prepaid kar diya hai. Delivery team payment link bhejegi.",
+        "done_prepaid": "Confirm ho gaya. Order prepaid kar diya hai. Kripya verified payment link ka intezaar karein.",
         "done_prepaid_link": "Confirm ho gaya. Order prepaid kar diya hai. Payment yahan karein: {link}",
         "done_rto": "Samajh gaya. Order return ke liye mark kar diya hai.",
         "done_optout": "Aap opt out ho gaye hain. Delivery ke messages dobara nahi bheje jayenge.",
         "no_promise": "Main discount ya refund ka promise nahi kar sakta. Dobara delivery ya return mein help kar sakta hoon.",
+        "amount_unavailable": "Delivery details mein order ka total amount nahi dikh raha. Apni order confirmation ya store ke order details check kar lijiye.",
         "abuse": "Mujhe afsos hai ki yeh frustrating raha. Main chat band karke support team ko bhej raha hoon.",
         "redirect": "Main delivery mein help kar sakta hoon. Reschedule, address correction ya return mein se kya chahiye?",
-        "not_understood": "Main change ko safely confirm nahi kar paya. Thoda clarify karein, ya main support team ko bhej doon?",
+        "not_understood": "Maaf kijiye, main theek se samajh nahi paaya. Aap delivery mein kya badalna chahenge?",
         "write_failed": "Delivery system se update confirm nahi hua, isliye courier ko complete nahi bataya. Operations team check karegi.",
         "invalid_pincode": "Is delivery ke liye yeh PIN code service area mein nahi hai. Ek baar check karke sahi 6-digit PIN bhej dijiye.",
         "pincode_unavailable": "Pincode verify nahi ho paya, isliye address update nahi kiya. Operations team check karegi.",
@@ -141,11 +153,12 @@ COPY = {
         "clarify_refused": "कृपया पुष्टि करें: क्या हम दोबारा डिलीवरी की कोशिश करें या ऑर्डर वापस भेजें?",
         "done_reattempt": "पुष्टि हो गई। डिलीवरी {date}, {slot} के लिए तय है।",
         "done_address": "पुष्टि हो गई। पता अपडेट डिलीवरी टीम को भेज दिया गया है।",
-        "done_prepaid": "पुष्टि हो गई। ऑर्डर को ऑनलाइन भुगतान के लिए बदल दिया गया है। डिलीवरी टीम पेमेंट लिंक भेजेगी।",
+        "done_prepaid": "पुष्टि हो गई। ऑर्डर को ऑनलाइन भुगतान के लिए बदल दिया गया है। कृपया सत्यापित भुगतान लिंक का इंतज़ार करें।",
         "done_prepaid_link": "पुष्टि हो गई। ऑर्डर ऑनलाइन भुगतान के लिए बदल दिया गया है। भुगतान यहाँ करें: {link}",
         "done_rto": "ठीक है। ऑर्डर को वापस भेजने के लिए दर्ज कर दिया है।",
         "done_optout": "आपने संदेश बंद कर दिए हैं। अब आपको डिलीवरी के संदेश नहीं भेजे जाएंगे।",
         "no_promise": "मैं छूट या रिफंड का वादा नहीं कर सकता। मैं दोबारा डिलीवरी या वापसी में मदद कर सकता हूँ।",
+        "amount_unavailable": "डिलीवरी की जानकारी में ऑर्डर की कुल राशि नहीं दिख रही। कृपया ऑर्डर की पुष्टि या स्टोर के ऑर्डर विवरण में देख लें।",
         "abuse": "मुझे अफ़सोस है कि यह अनुभव परेशान करने वाला रहा। मैं चैट बंद करके सहायता टीम को भेज रहा हूँ।",
         "redirect": "मैं डिलीवरी में मदद कर सकता हूँ। क्या आप समय बदलना, पता सुधारना या ऑर्डर वापस करना चाहते हैं?",
         "not_understood": "मैं इस बदलाव की सुरक्षित रूप से पुष्टि नहीं कर पाया। कृपया स्पष्ट करें या मैं सहायता टीम को भेज दूँ?",
@@ -178,11 +191,12 @@ COPY = {
         "clarify_refused": "உறுதிப்படுத்தவும்: மீண்டும் டெலிவரி முயற்சி செய்யவா அல்லது ஆர்டரைத் திருப்பி அனுப்பவா?",
         "done_reattempt": "உறுதி செய்யப்பட்டது. {date}, {slot} நேரத்தில் டெலிவரி திட்டமிடப்பட்டது.",
         "done_address": "உறுதி செய்யப்பட்டது. முகவரி மாற்றம் டெலிவரி குழுவுக்கு அனுப்பப்பட்டது.",
-        "done_prepaid": "உறுதி செய்யப்பட்டது. ஆர்டர் ஆன்லைன் கட்டணமாக மாற்றப்பட்டது. டெலிவரி குழு பணம் செலுத்தும் இணைப்பை அனுப்பும்.",
+        "done_prepaid": "உறுதி செய்யப்பட்டது. ஆர்டர் ஆன்லைன் கட்டணமாக மாற்றப்பட்டது. சரிபார்க்கப்பட்ட கட்டண இணைப்புக்காகக் காத்திருக்கவும்.",
         "done_prepaid_link": "உறுதி செய்யப்பட்டது. ஆர்டர் ஆன்லைன் கட்டணமாக மாற்றப்பட்டது. இங்கே பணம் செலுத்தவும்: {link}",
         "done_rto": "சரி. ஆர்டர் திருப்பி அனுப்ப குறிக்கப்பட்டது.",
         "done_optout": "நீங்கள் விலகியுள்ளீர்கள். இனி டெலிவரி செய்திகள் அனுப்பப்படாது.",
         "no_promise": "தள்ளுபடி அல்லது பணத்தைத் திருப்பித் தருவதாக நான் உறுதியளிக்க முடியாது. மீண்டும் டெலிவரி அல்லது திருப்பி அனுப்ப உதவலாம்.",
+        "amount_unavailable": "டெலிவரி பதிவில் ஆர்டரின் மொத்தத் தொகை இல்லை. உங்கள் ஆர்டர் உறுதிப்படுத்தல் அல்லது கடையின் ஆர்டர் விவரங்களைப் பார்க்கவும்.",
         "abuse": "இது உங்களுக்கு சிரமமாக இருந்ததற்கு வருந்துகிறேன். உரையாடலை முடித்து ஆதரவு குழுவிடம் தெரிவிக்கிறேன்.",
         "redirect": "டெலிவரிக்கு உதவ முடியும். நேரம் மாற்றவா, முகவரி திருத்தவா அல்லது ஆர்டரைத் திருப்பி அனுப்பவா?",
         "not_understood": "இந்த மாற்றத்தை பாதுகாப்பாக உறுதிப்படுத்த முடியவில்லை. விளக்கவும் அல்லது ஆதரவு குழுவிடம் அனுப்புகிறேன்.",
@@ -200,7 +214,48 @@ COPY = {
 
 def _copy(language: str, key: str, **values: str) -> str:
     language = language if language in COPY else "en"
+    if key == "ask_valid_date":
+        today = datetime.now(IST).date()
+        options = [today + timedelta(days=i) for i in range(4)]
+        return (
+            COPY[language][key]
+            + " "
+            + " / ".join(x.strftime("%d %b") for x in options if x.weekday() != 6)
+        )
+    if key in {"done_reattempt", "confirm_reattempt"} and language != "en":
+        day = datetime.strptime(values["date"], "%Y-%m-%d").date()
+        values["date"] = day.strftime("%d %b")
+        labels = {
+            "hinglish": ("subah (morning)", "dopahar (afternoon)", "shaam (evening)"),
+            "ta": ("காலை", "மதியம்", "மாலை"),
+            "hi": ("सुबह", "दोपहर", "शाम"),
+        }
+        values["slot"] = labels[language][llm.SLOTS.index(values["slot"])]
     return COPY[language][key].format(**values)
+
+
+def chat_options(conversation: Conversation) -> list[str]:
+    if (
+        conversation.status != "active"
+        or conversation.human_takeover
+        or conversation.phase == "confirming"
+    ):
+        return []
+    pending = conversation.pending_action or {}
+    if pending.get("type") != "reattempt":
+        return []
+    payload = pending.get("payload", {})
+    if not payload.get("date"):
+        today = datetime.now(IST).date()
+        days = [today + timedelta(days=i) for i in range(4)]
+        return [day.strftime("%d %b") for day in days if day.weekday() != 6]
+    if not payload.get("slot"):
+        return {
+            "hi": ["सुबह", "दोपहर", "शाम"],
+            "hinglish": ["Subah", "Dopahar", "Shaam"],
+            "ta": ["காலை", "மதியம்", "மாலை"],
+        }.get(conversation.language, ["Morning", "Afternoon", "Evening"])
+    return []
 
 
 def detect_language(text: str, fallback: str = "en") -> str:
@@ -208,7 +263,13 @@ def detect_language(text: str, fallback: str = "en") -> str:
         return "ta"
     if re.search(r"[\u0900-\u097F]", text):
         return "hi"
-    if re.search(r"\b(haan|nahi|bhai|kal|parso|sahi|chahiye|bhej|aap)\b", text, re.I):
+    if re.search(r"\b(naalai|naalaikku|nalai|kaalai|maalai|mathiyam|anupunga)\b", text, re.I):
+        return "ta"
+    if re.search(
+        r"\b(kaun\s*sa|kon\s*sa|koun\s*sa|kya|kitne|kitna|pese|paise|haan|haa|nahi|bhai|kal|parso|sahi|chahiye|bhej|aap|dopahar|bje|theek|shaam)\b",
+        text,
+        re.I,
+    ):
         return "hinglish"
     return fallback if fallback in SUPPORTED_LANGUAGES else "en"
 
@@ -262,7 +323,11 @@ def add_message(
         conversation_id=conversation_id,
         role=role,
         actor=actor,
-        text=mask_sensitive_text(text, sensitive_values),
+        text=(
+            "[ADDRESS]"
+            if role == "customer" and llm.contains_address_like(text)
+            else mask_sensitive_text(text, sensitive_values)
+        ),
         text_ciphertext=encrypt_secret(text),
     )
     db.add(message)
@@ -398,7 +463,14 @@ def start_conversation(db: Session, ndr: dict, api_key: str) -> tuple[Conversati
         _handoff_to_human(db, conversation, reason="brand_language")
         db.commit()
         return conversation, None
+    facts = order_context.extract(ndr)
+    if facts["items"]:
+        order_context.save(db, conversation, facts)
     text = initial_message(reason, language)
+    identity = order_context.describe(language, facts, awb, opening=True)
+    if identity:
+        greeting, body = re.split(r"(?<=[.।])\s+", text, maxsplit=1)
+        text = f"{greeting} {identity} {body}"
     if policy and policy.tone == "warm":
         text = {"en": "Hello! ", "hinglish": "Namaste! ", "hi": "नमस्ते! ", "ta": "வணக்கம்! "}[
             language
@@ -476,8 +548,6 @@ def _is_abusive(text: str) -> bool:
         "idiots",
         "stupid",
         "pagal",
-        "bekaar",
-        "bekar",
         "बेकार",
         "परेशान मत करो",
         "பயனற்றவர்கள்",
@@ -507,6 +577,20 @@ def _is_human_request(text: str) -> bool:
         r"மனித(?:ர்|னுடன்)|ஆபரேட்டர்|ஏஜென்ட்|வாடிக்கையாளர்\s+சேவை|உதவி\s+குழு",
     )
     return any(re.search(pattern, lowered, re.I) for pattern in patterns)
+
+
+def _is_order_denial(text: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:never\s+ordered|not\s+ordered|didn'?t\s+order|did\s+not\s+order)\b|"
+            r"\b(?:maine|main\s+ne)\s+order\s+(?:hi\s+)?nahi(?:\s+kiya)?\b|"
+            r"\border\s+nahi\s+kiya\b|"
+            r"मैंने\s+(?:यह\s+)?(?:ऑर्डर|आर्डर)\s+नहीं\s+किया|"
+            r"(?:ஆர்டர்\s+செய்யவில்லை)",
+            text,
+            re.I,
+        )
+    )
 
 
 def _is_off_topic(text: str) -> bool:
@@ -570,14 +654,14 @@ def _is_affirmative(text: str) -> bool:
         return False
     tokens = (
         r"(?:yes|yeah|yep|yup|correct|confirm|confirmed|ok|okay|sure|please|"
-        r"haan|han|sahi|theek|thik|hai|karo|kijiye|kar|do|it|this|that|book|schedule|"
-        r"prepaid|address|update|change|return|rto|delivery|"
+        r"haan|haa|han|sahi|theek|thik|hai|karo|kijiye|kar|do|it|this|that|book|schedule|"
+        r"prepaid|address|update|return|rto|delivery|"
         r"है|हाँ|हां|सही|ठीक|करो|करें|कीजिए|कर|दो|"
         r"ஆம்|ஆமாம்|சரி|செய்யுங்கள்|செய்|aam|aama|aamam|sari|seri)"
     )
     assent = (
         r"yes|yeah|yep|yup|correct|confirm|confirmed|ok|okay|sure|"
-        r"haan|han|sahi|theek|thik|हाँ|हां|सही|ठीक|ஆம்|ஆமாம்|சரி|aam|aama|aamam|sari|seri"
+        r"haan|haa|han|sahi|theek|thik|हाँ|हां|सही|ठीक|ஆம்|ஆமாம்|சரி|aam|aama|aamam|sari|seri"
     )
     return bool(
         re.search(rf"(?<!\w)(?:{assent})(?!\w)", normalized)
@@ -609,7 +693,7 @@ def _date_slot(text: str) -> tuple[str | None, str | None]:
         offset = 2
     elif re.search(r"\btoday\b|\baaj\b|आज|இன்று", lower):
         offset = 0
-    elif re.search(r"\btomorrow\b|\bkal\b|कल|நாளை", lower):
+    elif re.search(r"\btomorrow\b|\b(?:kal|naalai|naalaikku|nalai)\b|कल|நாளை", lower):
         offset = 1
     else:
         relative_days = re.search(
@@ -626,12 +710,30 @@ def _date_slot(text: str) -> tuple[str | None, str | None]:
     date_value = None
     explicit = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", text)
     today = datetime.now(IST).date()
-    if explicit:
+    display_day = re.search(
+        r"\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b", lower
+    )
+    if display_day and not explicit:
+        day_text = f"{int(display_day[1]):02} {display_day[2]}"
+        match = next(
+            (
+                today + timedelta(days=i)
+                for i in range(4)
+                if (today + timedelta(days=i)).strftime("%d %b").lower() == day_text
+            ),
+            None,
+        )
+        if match is None:
+            return "invalid", None
+        date_value = match
+    elif explicit:
         try:
             date_value = datetime.strptime(explicit.group(1), "%Y-%m-%d").date()
         except ValueError:
-            date_value = None
+            return "invalid", None
     elif offset is not None:
+        if offset > 3:
+            return "invalid", None
         date_value = today + timedelta(days=offset)
     else:
         weekday_names = {
@@ -663,11 +765,14 @@ def _date_slot(text: str) -> tuple[str | None, str | None]:
                 delta = 7
             date_value = today + timedelta(days=delta)
     slot = None
-    if re.search(r"\b(morning|subah)\b|सुबह|காலை", lower):
+    if re.search(r"\b(morning|subah|kaalai)\b|सुबह|காலை", lower):
         slot = "morning"
-    elif re.search(r"\b(afternoon|dopahar)\b|दोपहर|மதியம்", lower):
+    elif re.search(
+        r"\b(afternoon|dopahar|mathiyam|12\s*(?:bje|baje)\s*ke\s*baad|12\s*(?:bje|baje)\s*ke\s*bad|after\s+12(?:\s+o.clock)?)\b|दोपहर|மதியம்",
+        lower,
+    ):
         slot = "afternoon"
-    elif re.search(r"\b(evening|shaam)\b|शाम|மாலை", lower):
+    elif re.search(r"\b(evening|shaam|maalai)\b|शाम|மாலை", lower):
         slot = "evening"
     if date_value is None:
         return None, slot
@@ -780,7 +885,11 @@ def _model_address_details(text: str) -> dict[str, str | None]:
     line1 = (details.get("line1") or "").strip()
     landmark = (details.get("landmark") or "").strip() or None
     pincode = details.get("pincode")
-    if line1 and not (pincode or landmark or _ADDRESS_CONCRETE_RE.search(text)):
+    if line1 and not (
+        (pincode or landmark or _ADDRESS_CONCRETE_RE.search(line1))
+        and re.search(r"\d", line1)
+        and re.search(r"[a-zA-Z\u0900-\u097F\u0B80-\u0BFF]", line1)
+    ):
         line1 = ""
     return {"line1": line1 or None, "landmark": landmark, "pincode": pincode}
 
@@ -801,7 +910,7 @@ async def _confirm_address(db: Session, conversation: Conversation) -> str:
     lang = conversation.language
     if not _recent_address_check(conversation, pending):
         try:
-            client = _tms_client(decrypt_secret(conversation.tms_key_ciphertext or ""))
+            client = _courier(db, conversation)
             serviceable = _serviceable(await client.check_pincode(pending["pincode"]))
         except TmsError as exc:
             serviceable = False if exc.status_code in {400, 404, 422} else None
@@ -1265,7 +1374,7 @@ async def _perform_opt_out(db: Session, conversation: Conversation) -> str:
     _local_opt_out(db, conversation, conversation.shipment)
     db.commit()
     try:
-        client = _tms_client(decrypt_secret(conversation.tms_key_ciphertext or ""))
+        client = _courier(db, conversation)
         return await _commit_action(db, conversation, conversation.shipment, client, "opt_out", {})
     except (RuntimeError, ValueError, TmsError):
         add_timeline(
@@ -1284,32 +1393,30 @@ async def _execute_confirmed_pending(
     shipment: Shipment,
     pending: dict[str, Any],
 ) -> str | None:
-    action = str(pending.get("type") or "")
-    if action not in {"reattempt", "address_update", "prepaid", "rto"}:
+    call = dialogue.tool_input(pending, shipment.city)
+    if (
+        not call
+        or conversation.phase != "confirming"
+        or conversation.status != "active"
+        or conversation.human_takeover
+        or conversation.opted_out
+        or pending != conversation.pending_action
+    ):
         return None
-    raw_payload = pending.get("payload")
-    payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
-    if action == "address_update":
-        line1 = pending.get("line1")
-        landmark = pending.get("landmark")
-        pincode = pending.get("pincode")
-        if not line1 or not landmark or not pincode:
-            return None
-        payload = {
-            "line1": line1,
-            "landmark": landmark,
-            "city": shipment.city,
-            "pincode": pincode,
-        }
-    elif action == "reattempt":
-        if not payload.get("date") or payload.get("slot") not in {
-            "morning",
-            "afternoon",
-            "evening",
-        }:
-            return None
+    action, payload = call
+    add_timeline(
+        db,
+        shipment.awb,
+        "agent.consent",
+        conversation_id=conversation.id,
+        detail={
+            "tool": dialogue.WRITE_TOOLS[action][0],
+            "version": pending.get("version"),
+            "action": action,
+        },
+    )
     try:
-        client = _tms_client(decrypt_secret(conversation.tms_key_ciphertext or ""))
+        client = _courier(db, conversation)
     except (RuntimeError, ValueError, TmsError):
         conversation.pending_action = None
         conversation.status = "needs_human"
@@ -1324,6 +1431,65 @@ async def _execute_confirmed_pending(
         )
         return _copy(conversation.language, "write_failed")
     return await _commit_action(db, conversation, shipment, client, action, payload)
+
+
+async def _answer_order(db: Session, c: Conversation) -> str:
+    facts = order_context.load(db, c)
+    if facts is None:
+        facts = order_context.extract({"brand": c.shipment.brand})
+        if not db.info.get("practice") and c.tms_key_ciphertext and c.source_ndr_id:
+            try:
+                ndr = await _courier(db, c).get_ndr(c.awb)
+                if ndr.get("awb") == c.awb and str(ndr.get("ndr_id")) == c.source_ndr_id:
+                    facts = order_context.extract(ndr)
+                    order_context.save(db, c, facts)
+            except (TmsError, RuntimeError, ValueError):
+                pass
+    c.phase = "recognizing"
+    c.clarification_attempts = 0
+    return (
+        order_context.describe(c.language, facts, c.awb) + " " + order_context.RECOGNIZE[c.language]
+    )
+
+
+def _answer_payment_amount(c: Conversation) -> str:
+    reply = _copy(c.language, "amount_unavailable")
+    pending = c.pending_action or {}
+    if pending:
+        followup = dialogue.pending_question(c.language, pending, _copy)
+    elif c.shipment.reason_code == "COD_NOT_READY":
+        # Answer the customer's question, then return to the actual COD recovery
+        # choice. A generic reschedule prompt loses the reason for this chat.
+        followup = order_context.COD[c.language]
+    else:
+        followup = _copy(c.language, "ask_day_slot")
+    return f"{reply} {followup}"
+
+
+async def _resume_order(db: Session, c: Conversation, text: str) -> str:
+    lang = c.language
+    if not _is_affirmative(text):
+        _handoff_to_human(db, c, reason="unrecognized_order")
+        return _copy(lang, "handoff")
+    pending = deepcopy(c.pending_action or {})
+    c.phase = "collecting"
+    if pending:
+        if pending.get("type") == "address_update" and all(
+            pending.get(k) for k in ("line1", "pincode", "landmark")
+        ):
+            return await _confirm_address(db, c)
+        if pending.get("type") in {"rto", "prepaid"} or (
+            pending.get("type") == "reattempt"
+            and all((pending.get("payload") or {}).get(k) for k in ("slot", "date"))
+        ):
+            c.phase = "confirming"
+        return dialogue.pending_question(lang, pending, _copy)
+    key = {"CUSTOMER_REFUSED": "clarify_refused", "ADDRESS_ISSUE": "ask_address"}.get(
+        c.shipment.reason_code, "ask_day_slot"
+    )
+    return (
+        order_context.COD[lang] if c.shipment.reason_code == "COD_NOT_READY" else _copy(lang, key)
+    )
 
 
 async def _apply_model_interpretation(
@@ -1345,6 +1511,12 @@ async def _apply_model_interpretation(
             ("slot", interpretation.entities.slot),
         )
     )
+    local_date, local_slot = _date_slot(text)
+    if pending_type == "reattempt" and (
+        (local_date and local_date != proposed.get("date"))
+        or (local_slot and local_slot != proposed.get("slot"))
+    ):
+        revises_reattempt = True
     if revises_reattempt and interpretation.intent == "reattempt":
         awaiting_confirmation = False
 
@@ -1369,6 +1541,64 @@ async def _apply_model_interpretation(
             conversation_id=conversation.id,
         )
         return _copy(lang, "abuse")
+    if interpretation.question_topic == "payment":
+        return _answer_payment_amount(conversation)
+    if interpretation.question_topic == "order":
+        # A topic guess alone must not turn a delivery preference into an order prompt.
+        if not order_context.asks_order(text):
+            return None
+        return await _answer_order(db, conversation)
+    if (
+        pending_type == "reattempt"
+        and interpretation.question_topic == "timing"
+        and (
+            interpretation.intent == "question"
+            or interpretation.dialogue_act == "ask"
+            or "?" in text
+        )
+    ):
+        # A request for ETA is neither a cancellation nor an acceptance.
+        return dialogue.WINDOW[lang] + " " + dialogue.pending_question(lang, pending, _copy)
+    if interpretation.dialogue_act == "conditional":
+        conversation.phase = "collecting"
+        if pending_type == "reattempt":
+            if awaiting_confirmation:
+                # Preserve the last option while explaining what the courier can honor.
+                conversation.phase = "confirming"
+                return dialogue.WINDOW[lang] + " " + dialogue.pending_question(lang, pending, _copy)
+        return (
+            dialogue.WINDOW[lang] + " " + _copy(lang, "ask_slot")
+            if pending_type == "reattempt"
+            else _copy(lang, "not_understood")
+        )
+    if interpretation.dialogue_act == "restore" and pending_type == "reattempt":
+        previous = next(
+            (
+                x
+                for x in reversed(dialogue.memory(db, conversation.id))
+                if x.get("date")
+                and x.get("slot")
+                and (x["date"], x["slot"]) != (proposed.get("date"), proposed.get("slot"))
+            ),
+            None,
+        )
+        if not previous:
+            conversation.phase = "collecting"
+            return _copy(lang, "ask_day_slot")
+        interpretation = interpretation.model_copy(
+            update={
+                "intent": "reattempt",
+                "entities": llm.IntentEntities(date=previous["date"], slot=previous["slot"]),
+                "customer_confirmation": "not_yet",
+            }
+        )
+        awaiting_confirmation = False
+    if (
+        awaiting_confirmation
+        and interpretation.customer_confirmation == "declined"
+        and interpretation.intent == "question"
+    ):
+        return dialogue.pending_question(lang, pending, _copy)
     if awaiting_confirmation and interpretation.customer_confirmation == "declined":
         conversation.pending_action = None
         conversation.phase = (
@@ -1376,19 +1606,35 @@ async def _apply_model_interpretation(
         )
         return _copy(lang, "not_understood")
     if awaiting_confirmation and interpretation.customer_confirmation == "confirmed":
-        if not _is_affirmative(text) and text.strip().lower().rstrip(".!") not in {
-            "go ahead",
-            "please go ahead",
-            "kindly proceed with that plan",
-        }:
-            return None
-        if interpretation.intent not in {pending_type, "unclear", "question"}:
-            return None
-        return await _execute_confirmed_pending(db, conversation, shipment, pending)
+        legacy = (
+            text.strip().lower().rstrip(".!")
+            in {"go ahead", "please go ahead", "kindly proceed with that plan"}
+            and interpretation.dialogue_act == "unclear"
+            and interpretation.proposal_version is None
+            and interpretation.intent == pending_type
+            and not any(interpretation.entities.model_dump().values())
+        )
+        if not revises_reattempt and (
+            legacy
+            or (
+                dialogue.semantic_consent(text, interpretation, pending)
+                and dialogue.direct_consent_matches(text, pending)
+            )
+        ):
+            return await _execute_confirmed_pending(db, conversation, shipment, pending)
+        return dialogue.pending_question(lang, pending, _copy)
 
     if interpretation.intent == "discount_request":
+        conversation.phase = "collecting"
         return _copy(lang, "no_promise")
     if interpretation.intent == "question":
+        if pending_type:
+            question = dialogue.pending_question(lang, pending, _copy)
+            if interpretation.question_topic == "timing":
+                return dialogue.WINDOW[lang] + " " + question
+            return question
+        if interpretation.question_topic == "timing":
+            return dialogue.WINDOW[lang] + " " + _copy(lang, "ask_day")
         return _copy(lang, "redirect")
     if interpretation.intent == "rto":
         conversation.pending_action = {
@@ -1424,7 +1670,9 @@ async def _apply_model_interpretation(
         # model-proposed entities; model dates still pass the same policy check.
         deterministic_date, deterministic_slot = _date_slot(text)
         date_value: str | None = None
-        if deterministic_date == "invalid":
+        if deterministic_date == "invalid" or (
+            interpretation.entities.date and not _date_slot(interpretation.entities.date)[0]
+        ):
             date_value = "invalid"
         elif deterministic_date:
             date_value = deterministic_date
@@ -1434,6 +1682,9 @@ async def _apply_model_interpretation(
         previous = pending if pending_type == "reattempt" else {}
         payload = dict(previous.get("payload") or {})
         if date_value == "invalid":
+            payload.pop("date", None)
+            if slot_value:
+                payload["slot"] = slot_value
             conversation.pending_action = {"type": "reattempt", "payload": payload}
             conversation.phase = "collecting"
             return _copy(lang, "ask_valid_date")
@@ -1493,6 +1744,9 @@ async def _resolve_with_interpretation(
         today_ist=datetime.now(IST).date(),
         awaiting_confirmation=conversation.phase == "confirming",
         sensitive_values=sensitive_values,
+        proposal_version=pending.get("version"),
+        recent_decisions=dialogue.memory(db, conversation.id),
+        address_fields=tuple(k for k in ("line1", "landmark", "pincode") if pending.get(k)),
         proposed_date=proposed.get("date") if pending.get("type") == "reattempt" else None,
         proposed_slot=proposed.get("slot") if pending.get("type") == "reattempt" else None,
     )
@@ -1515,6 +1769,14 @@ async def _resolve_with_interpretation(
             "provider": decision.provider,
             "model": decision.model,
             "intent": decision.interpretation.intent,
+            "dialogue_act": decision.interpretation.dialogue_act,
+            "version_match": bool(
+                pending.get("version")
+                and decision.interpretation.proposal_version == pending.get("version")
+            ),
+            "consent": decision.interpretation.customer_confirmation,
+            "condition_detected": dialogue.contradictory(text),
+            "sentiment": decision.interpretation.sentiment,
             "confidence": decision.interpretation.confidence,
             "prompt_version": decision.prompt_version,
         }
@@ -1531,6 +1793,12 @@ async def _resolve_with_interpretation(
         return None, meta
     if conversation.status == "needs_human":
         meta["handoff"] = decision.interpretation.intent
+    if (
+        conversation.status == "active"
+        and conversation.phase in {"collecting", "confirming"}
+        and decision.interpretation.customer_confirmation != "confirmed"
+    ):
+        reply = dialogue.compose(conversation.language, decision.interpretation, reply)
     return reply, meta
 
 
@@ -1538,28 +1806,43 @@ async def handle_customer_message(
     db: Session,
     conversation_id: str,
     text: str,
+    expected_version: int | None = None,
 ) -> list[str]:
     lock = _CONVERSATION_LOCKS.setdefault(conversation_id, asyncio.Lock())
     async with lock:
-        return await _handle_customer_message(db, conversation_id, text)
+        return await _handle_customer_message(db, conversation_id, text, expected_version)
 
 
 async def _handle_customer_message(
     db: Session,
     conversation_id: str,
     text: str,
+    expected_version: int | None = None,
 ) -> list[str]:
     conversation = db.scalar(
         select(Conversation)
         .options(selectinload(Conversation.shipment))
         .where(Conversation.id == conversation_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if conversation is None:
         raise ConversationNotFound("Conversation not found")
     if conversation.opted_out:
         return []
 
-    add_message(db, conversation.id, "customer", text, actor="customer")
+    before_turn = deepcopy(conversation.pending_action or {})
+    current_version = (
+        before_turn.get("version", 0)
+        if conversation.phase == "confirming"
+        and conversation.status == "active"
+        and not conversation.human_takeover
+        else 0
+    )
+    if expected_version is not None and expected_version != current_version and not _is_stop(text):
+        raise StaleProposal()
+    inbound = add_message(db, conversation.id, "customer", text, actor="customer")
+    db.flush()
     # A customer reply cancels the pending no-reply reminder for this conversation.
     if conversation.status == "active":
         conversation.next_reminder_at = None
@@ -1613,6 +1896,69 @@ async def _handle_customer_message(
             detail={"intent": "human_handoff", "language": lang, "policy": "human_handoff"},
         )
         reply = _copy(lang, "handoff")
+    elif order_context.asks_order(text):
+        reply = await _answer_order(db, conversation)
+        add_timeline(
+            db,
+            conversation.awb,
+            "agent.decision",
+            conversation_id=conversation.id,
+            detail={
+                "intent": "order_question",
+                "phase": "recognizing",
+                "policy": "identify_without_action",
+                "language": lang,
+            },
+        )
+    elif order_context.asks_payment_amount(text):
+        reply = _answer_payment_amount(conversation)
+        add_timeline(
+            db,
+            conversation.awb,
+            "agent.decision",
+            conversation_id=conversation.id,
+            detail={
+                "intent": "payment_amount_question",
+                "phase": conversation.phase,
+                "policy": "amount_not_in_delivery_record",
+                "language": lang,
+            },
+        )
+    elif _is_order_denial(text) or conversation.phase == "clarifying_refusal":
+        reply = await _resolve_intent(db, conversation, conversation.shipment, text)
+        pending = conversation.pending_action or {}
+        add_timeline(
+            db,
+            conversation.awb,
+            "agent.decision",
+            conversation_id=conversation.id,
+            detail={
+                "intent": "refusal_clarification",
+                "phase": conversation.phase,
+                "policy": "rto_confirmation_required"
+                if pending.get("type") == "rto"
+                else (
+                    "human_handoff"
+                    if conversation.status == "needs_human"
+                    else "clarify_before_rto"
+                ),
+                "language": lang,
+            },
+        )
+    elif conversation.phase == "recognizing" and (_is_affirmative(text) or _is_negative(text)):
+        reply = await _resume_order(db, conversation, text)
+        add_timeline(
+            db,
+            conversation.awb,
+            "agent.decision",
+            conversation_id=conversation.id,
+            detail={
+                "intent": "order_recognition",
+                "phase": conversation.phase,
+                "policy": "no_write",
+                "language": lang,
+            },
+        )
     elif _is_off_topic(text):
         add_timeline(
             db,
@@ -1641,9 +1987,15 @@ async def _handle_customer_message(
         model_first = (
             settings.llm_provider.lower().strip() in {"gemini", "hosted", "hybrid", "auto"}
             and conversation.shipment.reason_code != "ADDRESS_ISSUE"
+            and conversation.shipment.reason_code != "CUSTOMER_REFUSED"
             and pending.get("type") != "address_update"
             and not llm.contains_address_like(text)
-            and not (conversation.phase == "confirming" and _is_affirmative(text))
+            and text not in chat_options(conversation)
+            and not (
+                conversation.phase == "confirming"
+                and _is_affirmative(text)
+                and dialogue.direct_consent_matches(text, pending)
+            )
         )
         model_reply = None
         if model_first:
@@ -1651,13 +2003,34 @@ async def _handle_customer_message(
                 db, conversation, conversation.shipment, text
             )
             resolution_meta.update(model_meta)
+        if (
+            not model_reply
+            and pending.get("type") == "reattempt"
+            and re.search(
+                r"\b(?:what time|kitne baje|kitne bje|exact time|kitna time)\b|कितने बजे|எத்தனை மணி",
+                text,
+                re.I,
+            )
+        ):
+            model_reply = (
+                dialogue.WINDOW[lang] + " " + dialogue.pending_question(lang, pending, _copy)
+            )
+        if not model_reply and re.search(r"\b(?:bekaa?r|frustrat\w*|kitni baar)\b", text, re.I):
+            data = pending.get("payload") or {}
+            followup = (
+                _copy(lang, "confirm_reattempt", date=data["date"], slot=data["slot"])
+                if pending.get("type") == "reattempt" and conversation.phase == "confirming"
+                else _copy(lang, "redirect")
+            )
+            model_reply = dialogue.ACK.get(lang, dialogue.ACK["en"])[2] + " " + followup
+            resolution_meta["sentiment"] = "frustrated"
         reply = model_reply or await _resolve_intent(db, conversation, conversation.shipment, text)
         lang = conversation.language
         if model_reply is not None:
-            resolution_meta["resolution"] = "model"
+            resolution_meta["resolution"] = "model" if resolution_meta.get("provider") else "local"
             conversation.clarification_attempts = 0
         elif _is_unresolved_reply(lang, reply):
-            if not model_first:
+            if not model_first and conversation.phase != "clarifying_refusal":
                 model_reply, model_meta = await _resolve_with_interpretation(
                     db, conversation, conversation.shipment, text
                 )
@@ -1686,10 +2059,15 @@ async def _handle_customer_message(
         else:
             conversation.clarification_attempts = 0
         pending = conversation.pending_action or {}
+        if pending and conversation.phase == "confirming" and conversation.status == "active":
+            pending = dialogue.versioned(before_turn, pending, inbound.id)
+            conversation.pending_action = pending
         if conversation.opted_out:
             policy = "opt_out_suppressed"
         elif conversation.status == "needs_human" and resolution_meta.get("handoff"):
             policy = "human_handoff"
+        elif conversation.status == "resolved":
+            policy = "completed"
         elif conversation.phase == "confirming":
             policy = "requires_customer_confirmation"
         else:
@@ -1699,7 +2077,21 @@ async def _handle_customer_message(
             "language": lang,
             "phase": conversation.phase,
             "policy": policy,
+            **dialogue.snapshot(pending or before_turn),
+            "source": resolution_meta.get("provider") or "local",
+            "privacy": "private"
+            if llm.contains_address_like(text) or before_turn.get("type") == "address_update"
+            else ("minimized" if resolution_meta.get("attempts") else "local"),
+            "tokens": sum(a.get("tokens", 0) for a in resolution_meta.get("attempts", [])),
+            "dialogue_act": resolution_meta.get("dialogue_act", "local"),
+            "sentiment": resolution_meta.get("sentiment", "unknown"),
+            "latency_ms": sum(a.get("latency_ms", 0) for a in resolution_meta.get("attempts", [])),
         }
+        if before_turn.get("type") == "reattempt" and before_turn.get("version") != pending.get(
+            "version"
+        ):
+            detail["previous_slot"] = (before_turn.get("payload") or {}).get("slot")
+            detail["previous_date"] = (before_turn.get("payload") or {}).get("date")
         if resolution_meta.get("resolution") != "rules":
             detail["llm"] = resolution_meta
         add_timeline(
@@ -1710,6 +2102,12 @@ async def _handle_customer_message(
             detail=detail,
         )
 
+    if (
+        reply in {_copy(lang, "redirect"), _copy(lang, "no_promise")}
+        and conversation.phase == "confirming"
+    ):
+        # An unrelated yes after this turn must not execute a prior proposal.
+        conversation.phase = "collecting"
     add_message(db, conversation.id, "assistant", reply)
     db.commit()
     return [reply]
@@ -1720,6 +2118,10 @@ async def _resolve_intent(
 ) -> str:
     lang = conversation.language
     pending = deepcopy(conversation.pending_action)
+
+    if _is_order_denial(text):
+        conversation.pending_action = None
+        pending = None
 
     if pending:
         if pending.get("type") == "address_update":
@@ -1733,6 +2135,18 @@ async def _resolve_intent(
                 pending["line1"] = details["line1"]
             if details["landmark"]:
                 pending["landmark"] = details["landmark"]
+            elif (
+                pending.get("line1")
+                and pending.get("pincode")
+                and not pending.get("landmark")
+                and not details["line1"]
+                and not details["pincode"]
+                and not _is_affirmative(text)
+                and not _is_negative(text)
+                and re.fullmatch(r"[\w\s.\u0900-\u097F\u0B80-\u0BFF-]{3,90}", text)
+                and not re.search(r"\d{5}|\b(?:no|none|dunno|unknown|not|nahi)\b", text, re.I)
+            ):
+                pending["landmark"] = text.strip()
             conversation.pending_action = pending
             if not pending.get("line1"):
                 conversation.phase = "collecting_address"
@@ -1741,29 +2155,27 @@ async def _resolve_intent(
                 conversation.phase = "collecting_address"
                 return _copy(lang, "ask_pincode")
             if not pending.get("landmark"):
+                conversation.phase = "collecting_address"
                 return _copy(lang, "ask_landmark")
             if conversation.phase == "confirming" and before == pending and _is_affirmative(text):
-                client = _tms_client(decrypt_secret(conversation.tms_key_ciphertext or ""))
-                payload = {
-                    "line1": pending["line1"],
-                    "landmark": pending["landmark"],
-                    "city": shipment.city,
-                    "pincode": pending["pincode"],
-                }
-                return await _commit_action(
-                    db, conversation, shipment, client, "address_update", payload
-                )
+                if dialogue.direct_consent_matches(text, pending):
+                    return await _execute_confirmed_pending(
+                        db, conversation, shipment, pending
+                    ) or _copy(lang, "not_understood")
+                return _copy(lang, "not_understood")
             if _is_negative(text):
                 conversation.pending_action = None
                 conversation.phase = "collecting_address"
                 return _copy(lang, "ask_address")
             return await _confirm_address(db, conversation)
-        elif _is_affirmative(text) and conversation.phase == "confirming":
-            action = str(pending.get("type") or "")
-            raw_payload = pending.get("payload")
-            payload = raw_payload if isinstance(raw_payload, dict) else {}
-            client = _tms_client(decrypt_secret(conversation.tms_key_ciphertext or ""))
-            return await _commit_action(db, conversation, shipment, client, action, payload)
+        elif (
+            _is_affirmative(text)
+            and conversation.phase == "confirming"
+            and dialogue.direct_consent_matches(text, pending)
+        ):
+            return await _execute_confirmed_pending(db, conversation, shipment, pending) or _copy(
+                lang, "not_understood"
+            )
         elif _is_negative(text):
             conversation.pending_action = None
             conversation.phase = "collecting"
@@ -1780,6 +2192,9 @@ async def _resolve_intent(
                     changed = True
                 conversation.pending_action = pending
                 if date == "invalid":
+                    pending["payload"].pop("date", None)
+                    conversation.pending_action = pending
+                    conversation.phase = "collecting"
                     return _copy(lang, "ask_valid_date")
                 if pending["payload"].get("date") and pending["payload"].get("slot"):
                     if changed or conversation.phase != "confirming":
@@ -1792,16 +2207,20 @@ async def _resolve_intent(
                             slot=payload["slot"],
                         )
 
+                if (date or slot) and not all(pending["payload"].get(k) for k in ("date", "slot")):
+                    conversation.phase = "collecting"
+                    return dialogue.pending_question(lang, pending, _copy)
+
     reason = shipment.reason_code
     lowered = text.lower()
     refusal_pattern = (
-        r"\b(never ordered|not ordered|didn'?t order|did not order|don'?t want|do not want|"
+        r"\b(don'?t want|do not want|"
         r"not interested|cancel(?:\s+it|\s+my order|\s+the order)?|return(?:\s+it|\s+the order)?|"
         r"send it back|refuse[ds]?|reject(?:ed)?)\b|"
-        r"maine?\s+order\s+(?:hi\s+)?nahi|order\s+nahi\s+kiya|nahi\s+chahiye|nahi\s+chaiye|"
+        r"nahi\s+chahiye|nahi\s+chaiye|"
         r"wapas\s+(?:le|bhej|karo|de)|cancel\s+karo|radd\s+karo|"
-        r"ऑर्डर\s+नहीं|नहीं\s+चाहिए|वापस\s+(?:ले|भेज)|रद्द|मना\s+कर|"
-        r"ஆர்டர்\s+செய்யவில்லை|வேண்டாம்|திருப்பி|ரத்து"
+        r"नहीं\s+चाहिए|वापस\s+(?:ले|भेज)|रद्द|मना\s+कर|"
+        r"வேண்டாம்|திருப்பி|ரத்து"
     )
     explicit_prepaid = re.search(
         r"\b(online|prepaid|upi|pay online|payment link|payment-link|pay now|card|netbanking|gpay|phonepe|paytm)\b|"
@@ -1823,10 +2242,59 @@ async def _resolve_intent(
         re.I,
     )
     wants_refusal = bool(re.search(refusal_pattern, lowered, re.I))
+    delivery_match = re.search(
+        r"\b(want|need|deliver|delivery|send|keep|chahiye|chaiye|bhej|ghar)\b|"
+        r"चाहिए|डिलीवरी|भेज|வேண்டும்|டெலிவரி|அனுப்ப",
+        lowered,
+        re.I,
+    )
+    if re.search(r"\b(?:don't|do not|never|not)\s+(?:want|need)\b", lowered):
+        delivery_match = re.search(
+            r"\b(?:but|instead|however)\b.{0,40}\b(?:want|need|deliver|delivery|send|keep)\b",
+            lowered,
+            re.I,
+        )
+    wants_delivery = bool(delivery_match)
+    if re.search(
+        r"\b(?:not|don't|do not|never)\s+(?:return|send it back|cancel|refuse|reject)\b",
+        lowered,
+        re.I,
+    ):
+        wants_refusal = False
+    if re.search(
+        r"\b(?:don't|do not|never)\s+want\s+(?:to\s+)?(?:return|send it back)\b",
+        lowered,
+        re.I,
+    ):
+        wants_refusal = False
+        wants_delivery = True
+    order_denial = _is_order_denial(text)
     wants_prepaid = bool(
         explicit_prepaid or (reason == "COD_NOT_READY" and cash_not_ready)
     ) and not bool(negated_prepaid)
     date, slot = _date_slot(text)
+
+    if conversation.phase == "clarifying_refusal":
+        if wants_delivery and wants_refusal:
+            _handoff_to_human(db, conversation, reason="conflicting_refusal_clarification")
+            return _copy(lang, "handoff")
+        if wants_delivery:
+            conversation.pending_action = {"type": "reattempt", "payload": {}}
+            conversation.phase = "collecting"
+            return _copy(lang, "ask_day_slot")
+        if wants_refusal:
+            conversation.pending_action = {
+                "type": "rto",
+                "payload": {"reason": "customer_explicitly_confirmed_refusal"},
+            }
+            conversation.phase = "confirming"
+            return _copy(lang, "confirm_rto")
+        _handoff_to_human(db, conversation, reason="refusal_unresolved_after_clarification")
+        return _copy(lang, "handoff")
+
+    if order_denial and not wants_refusal:
+        conversation.phase = "clarifying_refusal"
+        return _copy(lang, "clarify_refused")
 
     if wants_refusal:
         conversation.pending_action = {
@@ -1836,7 +2304,11 @@ async def _resolve_intent(
         conversation.phase = "confirming"
         return _copy(lang, "confirm_rto")
 
-    if reason == "ADDRESS_ISSUE":
+    if reason == "ADDRESS_ISSUE" or re.search(
+        r"\b(?:change|correct|update|new|wrong)\s+(?:(?:the|my|delivery)\s+)*address\b|address galat|पता गलत|முகவரி தவறு",
+        text,
+        re.I,
+    ):
         address_like = bool(
             re.search(
                 r"\d|address|pincode|\bpin\b|flat|house|sector|lane|colony|nagar|street|road|"
@@ -1872,13 +2344,18 @@ async def _resolve_intent(
         return _copy(lang, "confirm_prepaid")
 
     if date == "invalid":
+        conversation.pending_action = {
+            "type": "reattempt",
+            "payload": {"slot": slot, "note": "Customer-confirmed NDR re-attempt"},
+        }
+        conversation.phase = "collecting"
         return _copy(lang, "ask_valid_date")
     if date or slot:
         payload = {"date": date, "slot": slot, "note": "Customer-confirmed NDR re-attempt"}
         conversation.pending_action = {"type": "reattempt", "payload": payload}
         if not date:
             conversation.phase = "collecting"
-            return _copy(lang, "ask_day_slot")
+            return _copy(lang, "ask_day")
         if not slot:
             conversation.phase = "collecting"
             return _copy(lang, "ask_slot")
@@ -1886,23 +2363,11 @@ async def _resolve_intent(
         return _copy(lang, "confirm_reattempt", date=date, slot=slot)
 
     if reason == "CUSTOMER_REFUSED":
-        wants_delivery = re.search(
-            r"\b(want|need|deliver|delivery|send|keep|chahiye|chaiye|bhej|ghar)\b|"
-            r"चाहिए|डिलीवरी|भेज|வேண்டும்|டெலிவரி|அனுப்ப",
-            lowered,
-            re.I,
-        )
         if wants_delivery:
             conversation.pending_action = {"type": "reattempt", "payload": {}}
             conversation.phase = "collecting"
             return _copy(lang, "ask_day_slot")
-        if _is_negative(text):
-            conversation.pending_action = {
-                "type": "rto",
-                "payload": {"reason": "customer_explicitly_confirmed_refusal"},
-            }
-            conversation.phase = "confirming"
-            return _copy(lang, "confirm_rto")
+        conversation.phase = "clarifying_refusal"
         return _copy(lang, "clarify_refused")
 
     if reason == "COD_NOT_READY":

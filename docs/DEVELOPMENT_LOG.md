@@ -73,3 +73,71 @@ migration or rollback implications and the next unresolved risk.
 - Corrected rescue counting across the overview, breakdowns, queue and costs.
   A completed action awaits delivery. Polls rotate through three candidate AWBs
   and record delivery.verified only for matching delivered TMS snapshots.
+
+## 26 December 2026 · Conversation agent
+
+Implemented dialogue-v3.1, scoped tool inputs, chat proposal versions, private address handling, in-context revisions, localized choices, decision summaries, quota cooldown, additional replay commands and a disposable practice channel. No migration. See AGENT_GUIDE.md for operation and rollback and TEST_REPORT.md for evidence. Public deployment remains deferred.
+
+## 26 December 2026 · Order identification
+
+The NDR included items but the workflow discarded them. Added localized order identification, encrypted conversation-scoped facts, read-only lookup for older chats and a separate recognition step before resuming payment or other proposals. No migration. Roll back the application revision together and keep the encryption key. Previously saved replies remain unchanged.
+
+## 26 December 2026 · Order-price questions
+
+Reproduced that “kya order kia tha exactly?” could fall through to model interpretation
+because the local order matcher required “kiya”; when a price question was then
+misclassified as an order-identity question, the workflow repeated the product and
+recognition prompt. Added local separation for order-identification and amount-due
+questions, a structured `payment` question topic, and localized guidance to check the
+store's order confirmation when the verified delivery context has no total. Amount
+questions retain any pending action and cannot authorize a write. A model's
+order-question topic is also checked against the customer's text, so an unrelated
+delivery preference falls back to local date/slot handling. Roman-Hindi order and
+amount questions also switch the reply language to Hinglish. Added focused
+regressions for the reported exchange, pending confirmation, model-topic routing and
+delivery preference. Deterministic `test_llm.py`, `test_api_workflow.py`,
+`test_workflow_rules.py` and `test_workflow_edge_cases.py`: 72 passed; generated API
+reference check passed. A default-provider run exposed intermittent model-dependent
+behavior in an unrelated refusal test; its deterministic rerun passed. Ruff was
+unavailable in the active Python environment.
+The no-total answer now resumes the COD-specific recovery choice when no proposal is
+pending: online payment or another delivery day. A pending proposal still gets its
+own missing-detail or confirmation prompt.
+No schema migration; rollback is an application/doc change. Remaining risk: the TMS
+conversation context currently has no verified total amount, so the bot must not
+quote one.
+
+## 26 December 2026 · RTO and outbound voice review
+
+Reviewed the brief's nine labeled outcomes and refusal/RTO policy. The initial
+“never ordered this” response was advancing to RTO confirmation instead of first
+clarifying whether the customer still wanted delivery. It now asks that clarification
+once, allows a clear delivery or return choice, requires customer confirmation before
+the RTO TMS write, and hands off unresolved replies without a write. Model
+interpretation is bypassed for the CUSTOMER_REFUSED workflow. Per the user's decision,
+there is no additional supervisor approval for every RTO.
+
+Outbound voice is deferred because no provider or credentials are selected. Recorded
+the future design in ROADMAP.md: operator-initiated for eligible cases, no calls to
+opted-out customers, structured outcome and operator notes only, and no recording or
+transcription without separate approval. No voice code or live calls were added.
+Deterministic `test_llm.py`, `test_api_workflow.py`, `test_workflow_rules.py` and
+`test_workflow_edge_cases.py`: 75 passed, including customer-confirmed RTO and
+handoff-after-one-clarification cases. API reference check passed. No database
+migration; telephony remains unimplemented until a provider and consent policy are
+selected.
+
+## 26 December 2026 · Demo Lab
+
+Simplified Demo Lab to a new-chat form and active sandbox inbox. Removed scripted execution and proof text from the console. Filtered inactive, suppressed and taken-over cases server-side, and moved refill matching inside the lock. Removed transcript loading and the previous 24-row cutoff. No database migration. Roll back the API and UI together to restore the previous inventory. See DEMO_LAB.md for test coverage and API access.
+
+Corrected mobile sidebar wrapping after browser testing exposed horizontal overflow. See TEST_REPORT.md.
+
+## 26 December 2026 · Release cleanup
+
+Removed the unused Postman workspace pointer and generated TypeScript build state.
+Ignored local Vercel project metadata. Retained the spec-required Makefile, MIT
+license, migrations, scheduler and evaluation fixtures. Codex also corrected a
+type inconsistency in refusal handling and reformatted two existing test files.
+No schema or endpoint changes. The release is still pending Vercel sign-in and
+hosted evaluator, sandbox timeline and scheduler verification.

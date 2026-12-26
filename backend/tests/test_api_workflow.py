@@ -308,3 +308,28 @@ def test_invalid_eval_payload_never_echoes_key(api_client):
     response = api_client.post("/api/eval/conversations", json={"tms_api_key": "secret-sentinel"})
     assert response.status_code == 422
     assert "secret-sentinel" not in response.text
+
+
+def test_chat_detects_stale_confirmation_but_never_blocks_stop(api_client):
+    cid = api_client.post(
+        "/api/eval/conversations", json={"awb": "CHAT-V", "tms_api_key": "test"}
+    ).json()["conversation_id"]
+    path = f"/api/chat/{cid}"
+    day = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    if day.weekday() == 6:
+        day += timedelta(days=1)
+
+    def send(text, version):
+        return api_client.post(
+            path + "/messages", json={"text": text}, headers={"X-Proposal-Version": str(version)}
+        )
+
+    assert send(f"{day} morning", 0).status_code == 200
+    version = api_client.get(path).json()["proposal_version"]
+    assert version > 0
+    assert send("evening", version).status_code == 200
+    assert api_client.get(path).json()["proposal_version"] != version
+    assert send("Yes", version).status_code == 409
+    assert not FakeTmsClient.writes
+    assert send("STOP", version).status_code == 200
+    assert [item[1] for item in FakeTmsClient.writes] == ["opt_out"]

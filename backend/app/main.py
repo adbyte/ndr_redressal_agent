@@ -8,14 +8,14 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from app import analytics, demo, llm, metrics, workflow
+from app import analytics, demo, llm, metrics, practice, workflow
 from app.config import settings
 from app.db import get_db
 from app.integration_state import record_tms_failure, record_tms_success, tms_health
@@ -23,6 +23,7 @@ from app.models import (
     ActionRecord,
     Conversation,
     CustomerSuppression,
+    Message,
     Shipment,
     TimelineEvent,
     utcnow,
@@ -243,7 +244,7 @@ app.add_middleware(
     allow_origins=[settings.frontend_origin, "http://localhost:3000"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Ops-Token", "X-Request-ID"],
+    allow_headers=["X-Proposal-Version", "Content-Type", "X-Ops-Token", "X-Request-ID"],
 )
 
 
@@ -752,8 +753,30 @@ async def eval_message(
     return {"messages": [{"text": message} for message in replies]}
 
 
+@app.post("/api/ops/demo/practice", dependencies=[Depends(require_ops_token)])
+async def start_practice(body: DemoNdrRequest) -> dict[str, Any]:
+    if body.reason_code not in SUPPORTED_REASONS or body.language not in SUPPORTED_LANGUAGES:
+        raise HTTPException(422, "Unsupported practice scenario")
+    return practice.create(body.reason_code, body.language)
+
+
 @app.get("/api/chat/{conversation_id}")
-def get_chat(conversation_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+async def get_chat(conversation_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    if conversation_id.startswith("practice-"):
+        room = practice.room(conversation_id)
+        async with room.lock:
+            with room.session() as isolated:
+                view = _chat_view(conversation_id.removeprefix("practice-"), isolated)
+                return {
+                    **view,
+                    "conversation_id": conversation_id,
+                    "channel": "practice",
+                    "channel_notice": "Practice only · Use fictional details. Courier actions and PIN checks are simulated.",
+                }
+    return await asyncio.to_thread(_chat_view, conversation_id, db)
+
+
+def _chat_view(conversation_id: str, db: Session) -> dict[str, Any]:
     conversation = db.scalar(
         select(Conversation)
         .options(selectinload(Conversation.messages))
@@ -764,6 +787,12 @@ def get_chat(conversation_id: str, db: Session = Depends(get_db)) -> dict[str, A
     return {
         "conversation_id": conversation.id,
         "status": conversation.status,
+        "reply_options": workflow.chat_options(conversation),
+        "proposal_version": (conversation.pending_action or {}).get("version", 0)
+        if conversation.phase == "confirming"
+        and conversation.status == "active"
+        and not conversation.human_takeover
+        else 0,
         "channel": "simulator",
         "channel_notice": "Web chat simulator — messages are not sent through WhatsApp.",
         "language": conversation.language,
@@ -786,10 +815,29 @@ def get_chat(conversation_id: str, db: Session = Depends(get_db)) -> dict[str, A
 async def chat_message(
     conversation_id: str,
     body: CustomerMessageRequest,
+    x_proposal_version: int | None = Header(default=None, ge=0),
     db: Session = Depends(get_db),
 ) -> dict[str, list[dict[str, str]]]:
     try:
-        replies = await handle_customer_message(db, conversation_id, body.text)
+        if conversation_id.startswith("practice-"):
+            room = practice.room(conversation_id)
+            async with room.lock:
+                with room.session() as isolated:
+                    replies = await handle_customer_message(
+                        isolated,
+                        conversation_id.removeprefix("practice-"),
+                        body.text,
+                        x_proposal_version,
+                    )
+        else:
+            replies = await handle_customer_message(
+                db, conversation_id, body.text, x_proposal_version
+            )
+    except workflow.StaleProposal as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="The delivery options changed. Check the latest message before replying.",
+        ) from exc
     except ConversationNotFound as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
     except (TmsError, RuntimeError) as exc:
@@ -963,6 +1011,7 @@ def _conversation_full_detail(db: Session, conversation_id: str) -> dict[str, An
         if event["event_type"]
         in {
             "agent.decision",
+            "agent.consent",
             "conversation.started",
             "human.takeover",
             "human.released",
@@ -1396,36 +1445,53 @@ async def create_demo_ndr(body: DemoNdrRequest, db: Session = Depends(get_db)) -
 
 @app.get("/api/ops/demo/inbox", dependencies=[Depends(require_ops_token)])
 def demo_inbox(db: Session = Depends(get_db)) -> dict[str, Any]:
-    cases = db.scalars(
-        select(Conversation)
-        .join(TimelineEvent, TimelineEvent.conversation_id == Conversation.id)
-        .where(TimelineEvent.event_type == "demo.inbox.opened")
-        .options(selectinload(Conversation.shipment), selectinload(Conversation.messages))
-        .order_by(Conversation.created_at.desc())
-        .limit(24)
-    ).unique()
-    items = []
-    for case in cases:
-        first = next(
-            (
-                message
-                for message in sorted(case.messages, key=lambda m: m.id)
-                if message.role == "assistant"
-            ),
-            None,
+    # Select only replyable cases, before pagination, without loading transcripts or credentials.
+    opening = (
+        select(Message.text)
+        .where(Message.conversation_id == Conversation.id, Message.role == "assistant")
+        .order_by(Message.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    cases = db.execute(
+        select(
+            Conversation.id,
+            Conversation.awb,
+            Conversation.language,
+            Shipment.reason_code,
+            opening.label("opening"),
         )
-        items.append(
+        .join(Shipment, Shipment.awb == Conversation.awb)
+        .where(
+            Conversation.status == "active",
+            Conversation.human_takeover.is_(False),
+            Conversation.opted_out.is_(False),
+            Conversation.phase != "complete",
+            Shipment.status == "open",
+            select(TimelineEvent.id)
+            .where(
+                TimelineEvent.conversation_id == Conversation.id,
+                TimelineEvent.event_type == "demo.inbox.opened",
+            )
+            .exists(),
+        )
+        .order_by(Conversation.created_at.desc(), Conversation.id.desc())
+    )
+    return {
+        "items": [
             {
                 "awb": case.awb,
-                "reason_code": case.shipment.reason_code,
+                "reason_code": case.reason_code,
                 "language": case.language,
-                "status": case.status,
+                "status": "active",
                 "conversation_id": case.id,
-                "initial_message": first.text if first else None,
+                "initial_message": case.opening,
                 "chat_url": f"/chat/{case.id}",
             }
-        )
-    return {"items": items}
+            for case in cases
+        ],
+        "sandbox_enabled": bool(settings.tms_api_key and settings.app_encryption_key),
+    }
 
 
 @app.post("/api/ops/demo/inbox", dependencies=[Depends(require_ops_token)])
@@ -1437,17 +1503,13 @@ async def prepare_demo_inbox(db: Session = Depends(get_db)) -> dict[str, Any]:
         ("ADDRESS_ISSUE", "hi"),
         ("COD_NOT_READY", "hinglish"),
         ("FUTURE_DELIVERY_REQUESTED", "ta"),
+        ("CUSTOMER_REFUSED", "hinglish"),
     )
-    # Reuse existing open cases, including cases created before a partial failure.
-    open_cases = {
-        (case["reason_code"], case["language"])
-        for case in demo_inbox(db)["items"]
-        if case["status"] == "active"
-    }
     failed = []
     if _demo_inbox_lock.locked():
         raise HTTPException(status_code=409, detail="The demo inbox is already being prepared")
     async with _demo_inbox_lock:
+        open_cases = {(case["reason_code"], case["language"]) for case in demo_inbox(db)["items"]}
         for reason, language in presets:
             if (reason, language) in open_cases:
                 continue

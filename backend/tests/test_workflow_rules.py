@@ -25,6 +25,8 @@ def test_language_detection_handles_hindi_tamil_and_hinglish():
     assert detect_language("हाँ, कल शाम")
     assert detect_language("நாளை மாலை") == "ta"
     assert detect_language("Haan sahi hai") == "hinglish"
+    assert detect_language("kitne pese dene hai?") == "hinglish"
+    assert detect_language("kya order kia tha exactly?") == "hinglish"
 
 
 def test_address_extraction_does_not_keep_invalid_short_pincode_in_line1():

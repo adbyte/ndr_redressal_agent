@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -242,8 +243,6 @@ def test_prepaid_flow_confirms_and_returns_payment_link(workflow_db):
 
 
 def test_refusal_clarifies_once_then_confirms_rto(workflow_db):
-    import asyncio
-
     conversation, _ = workflow.start_conversation(
         workflow_db, _ndr("RTO-1", reason="CUSTOMER_REFUSED"), "test-key"
     )
@@ -272,9 +271,55 @@ def test_refusal_clarifies_once_then_confirms_rto(workflow_db):
     assert action is not None and action.action_type == "rto" and action.status == "completed"
 
 
-def test_invalid_sunday_and_expired_dates_are_rejected(workflow_db):
-    import asyncio
+def test_never_ordered_requires_clarification_and_customer_confirm_before_rto(workflow_db):
+    conversation, _ = workflow.start_conversation(
+        workflow_db, _ndr("RTO-NEVER-ORDERED", reason="CUSTOMER_REFUSED"), "test-key"
+    )
 
+    clarification = asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "I never ordered this")
+    )
+    assert "schedule another delivery" in clarification[0].lower()
+    assert "or return" in clarification[0].lower()
+    assert conversation.phase == "clarifying_refusal"
+    assert conversation.pending_action is None
+    assert ProjectionTmsClient.writes == []
+
+    proposed = asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "I don't want it; return it")
+    )
+    assert "confirm" in proposed[0].lower()
+    assert conversation.pending_action["type"] == "rto"
+    assert ProjectionTmsClient.writes == []
+
+    completed = asyncio.run(workflow.handle_customer_message(workflow_db, conversation.id, "yes"))
+    action = workflow_db.scalar(
+        select(ActionRecord).where(ActionRecord.conversation_id == conversation.id)
+    )
+    assert "return" in completed[0].lower()
+    assert action is not None and action.action_type == "rto" and action.status == "completed"
+    assert len(ProjectionTmsClient.writes) == 1
+
+
+def test_unresolved_refusal_hands_off_after_one_clarification(workflow_db):
+    conversation, _ = workflow.start_conversation(
+        workflow_db, _ndr("RTO-AMBIGUOUS", reason="CUSTOMER_REFUSED"), "test-key"
+    )
+    asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "I never ordered this")
+    )
+
+    reply = asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "I'm not sure")
+    )
+
+    assert "support team" in reply[0].lower()
+    assert conversation.status == "needs_human"
+    assert conversation.human_takeover
+    assert ProjectionTmsClient.writes == []
+
+
+def test_invalid_sunday_and_expired_dates_are_rejected(workflow_db):
     conversation, _ = workflow.start_conversation(workflow_db, _ndr("DATE-1"), "test-key")
     today = datetime.now(IST).date()
     # Use an explicitly old date and the next Sunday date to cover both validation branches.

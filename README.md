@@ -85,7 +85,7 @@ keeps background polling and reminders paused for local testing.
    npm run dev
    ```
 
-5. **Open the console** at `http://localhost:3000`, enter `OPS_API_TOKEN`, and use **Settings / Integrations** to verify API connectivity and TMS readiness. Open the **Customer demo inbox** in **Demo Lab** to pick a failure and reply as the customer. Use **Prepare demo inbox** if no cases are ready. Customer chat is also available from the conversation or shipment view.
+5. **Open the console** at `http://localhost:3000`, enter `OPS_API_TOKEN`, and use **Settings / Integrations** to verify API connectivity and TMS readiness. In **Demo Lab**, select the delivery issue and language. **Start practice chat** opens a fictional order. **Start sandbox chat** creates a fresh sandbox shipment. Reopen active sandbox chats below the form. Customer chat is also available from the conversation or shipment view.
 
 ## Makefile targets and PowerShell equivalents
 
@@ -179,7 +179,7 @@ Safety behavior:
 - **Conversations** — thread view, extracted intent/pending fields, decision trace/timeline, takeover/reply/release.
 - **Action Ledger** — masked payloads/responses, reconciliation status, timeline verification flag and manual reconcile action.
 - **Analytics** — funnel/outcomes/by-language/by-reason with metric definitions, selected time range and explicit `actual` / `estimated` / `unavailable` labels. Runtime in-process counters (e.g., TMS requests/retries) reset when the backend restarts and are labelled accordingly.
-- **Demo Lab** — scenarios 1–7 create fresh sandbox NDRs via `POST /v1/sandbox/ndr` and perform real sandbox write-backs with timeline verification; scenario 8 (ambiguous timeout) is explicitly labelled a local fixture simulation and makes no TMS write.
+- **[Demo Lab](docs/DEMO_LAB.md)** supports interactive practice and sandbox chats. Scripted checks remain available through the authenticated API.
 - **Settings / Integrations** — API/TMS sync health, configuration presence and demo/reset helpers.
 
 ## API overview

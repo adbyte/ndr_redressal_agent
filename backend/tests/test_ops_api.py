@@ -412,13 +412,13 @@ def test_webhook_verification_and_duplicate_acknowledgement(api_client, monkeypa
         assert db.scalar(select(func.count(Conversation.id))) == 1
 
 
-def test_demo_inbox_creates_four_openings_without_acting_for_customers(api_client, monkeypatch):
+def test_demo_inbox_creates_five_openings_without_acting_for_customers(api_client, monkeypatch):
     create = FakeApiTmsClient.create_sandbox_ndr
     created = []
 
     async def fresh(self, **kwargs):
         ndr = await create(self, **kwargs)
-        ndr["awb"] = "INBOX-" + ndr["customer"]["preferred_language"]
+        ndr["awb"] = f"INBOX-{len(created)}"
         created.append(ndr["awb"])
         return ndr
 
@@ -429,12 +429,28 @@ def test_demo_inbox_creates_four_openings_without_acting_for_customers(api_clien
     assert prepared.status_code == 200
     items = prepared.json()["items"]
     assert {item["language"] for item in items} == {"en", "hi", "hinglish", "ta"}
-    assert len(items) == 4 and all(item["initial_message"] for item in items)
+    assert len(items) == 5 and all(item["initial_message"] for item in items)
     assert all(item["status"] == "active" for item in items)
     assert FakeApiTmsClient.writes == []
     assert api_client.get(path, headers=OPS_HEADERS).json()["items"] == items
     assert api_client.post(path, headers=OPS_HEADERS).json()["items"] == items
-    assert len(created) == 4
+    assert len(created) == 5
+    with api_client.test_session() as db:
+        cases = [db.get(Conversation, item["conversation_id"]) for item in items]
+        cases[0].status = "resolved"
+        cases[1].status = "needs_human"
+        cases[2].human_takeover = True
+        cases[3].opted_out = True
+        db.commit()
+    assert api_client.get(path, headers=OPS_HEADERS).json()["items"] == items[4:]
+    refreshed = api_client.post(path, headers=OPS_HEADERS).json()["items"]
+    assert len(created) == 9 and len(refreshed) == 5 and items[4] in refreshed
+    assert not {x["conversation_id"] for x in refreshed}.intersection(
+        x["conversation_id"] for x in items[:4]
+    )
+    with api_client.test_session() as db:
+        assert all(db.get(Conversation, item["conversation_id"]) for item in items)
+    assert not FakeApiTmsClient.writes
 
 
 def test_demo_lab_fixture_scenario_and_safe_creation(api_client):
@@ -487,3 +503,19 @@ def test_demo_lab_fixture_scenario_and_safe_creation(api_client):
     assert simulated_body["actions"][0]["action_type"] == "prepaid"
     assert simulated_body["final_state"]["status"] == "resolved"
     assert any(action["action_type"] == "prepaid" for action in simulated_body["actions"])
+
+
+def test_practice_is_isolated_from_live_courier_and_ops(api_client):
+    path = "/api/ops/demo/practice"
+    body = {"reason_code": "COD_NOT_READY", "language": "hinglish"}
+    assert api_client.post(path, json=body).status_code == 401
+    result = api_client.post(path, json=body, headers=OPS_HEADERS)
+    assert result.status_code == 200
+    chat = "/api" + result.json()["chat_url"]
+    assert api_client.get(chat).json()["channel"] == "practice"
+    assert api_client.post(chat + "/messages", json={"text": "prepaid"}).status_code == 200
+    assert api_client.post(chat + "/messages", json={"text": "haa theek hai"}).status_code == 200
+    assert api_client.get(chat).json()["status"] == "resolved"
+    assert not FakeApiTmsClient.writes
+    assert not api_client.get("/api/ops/demo/inbox", headers=OPS_HEADERS).json()["items"]
+    assert api_client.get("/api/chat/practice-invalid").status_code == 410

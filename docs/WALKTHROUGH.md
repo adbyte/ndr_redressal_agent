@@ -2,8 +2,8 @@
 
 ## Main demo
 
-Open **Demo Lab → Customer demo inbox**, choose the **Hindi address issue** case
-and click **Reply as customer**. Use **Prepare demo inbox** if the inbox is empty.
+Open **Demo Lab → Active sandbox chats**, choose the **Hindi incorrect address** case
+and click **Reply as customer**. Use **Fill missing demo chats** if the inbox is empty.
 Point out the agent's first message, already saved in the simulator. Type
 customer replies yourself, starting with a fictional address, landmark and PIN.
 Try an unserviceable PIN, correct it, and confirm the revised address. Open the
@@ -49,3 +49,7 @@ against a comparable cohort once final delivery events are available.
 Dellivery NDR Rescue helps operators resolve failed deliveries in English, Hinglish, Hindi and Tamil through a WhatsApp-style web chat.
 FastAPI and Next.js combine customer confirmation, idempotent sandbox writes, timeline verification and human takeover.
 Next I would connect final delivery events to measure actual RTO reduction and cost per successful delivery.
+
+## 26 December 2026 · Conversation agent
+
+Use the sequence in AGENT_GUIDE.md. Show the third-turn ETA question preserving the afternoon slot, then confirm. Distinguish the local practice result from the TMS timeline of a fresh authorized sandbox demo. Explain why the local model benchmark did not become a mandatory runtime dependency.

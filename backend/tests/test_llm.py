@@ -274,8 +274,11 @@ def test_ollama_provider_redacts_input_and_repairs_invalid_json_once():
     assert captured[0]["stream"] is False
     assert captured[0]["format"]["type"] == "object"
     assert captured[0]["format"]["properties"]["intent"]["type"] == "string"
+    assert "payment" in captured[0]["format"]["properties"]["question_topic"]["enum"]
     assert "nullable" not in json.dumps(captured[0]["format"])
-    assert llm.interpretation_json_schema()["type"] == "OBJECT"
+    hosted_schema = llm.interpretation_json_schema()
+    assert hosted_schema["type"] == "OBJECT"
+    assert "payment" in hosted_schema["properties"]["question_topic"]["enum"]
     messages_text = json.dumps(captured[0]["messages"], ensure_ascii=False)
     assert "9876543210" not in messages_text
     assert "[PHONE]" in messages_text
@@ -781,3 +784,374 @@ def test_model_reattempt_invalid_dates_cannot_write_and_commit_revalidates(
     )
     assert "scheduled" in valid_reply.lower()
     assert len(FakeTms.writes) == 1
+
+
+def test_transcript_revision_and_bound_semantic_consent(workflow_db, monkeypatch):
+    from scripts.evaluate_samples import _FrozenDateTime
+
+    monkeypatch.setattr(workflow, "datetime", _FrozenDateTime)
+    monkeypatch.setattr(workflow.settings, "llm_provider", "gemini")
+    conv, _ = workflow.start_conversation(workflow_db, _ndr("REVISION"), "test-key")
+    provider = ScriptedProvider("gemini", [])
+    monkeypatch.setattr(llm, "providers_from_settings", lambda: [provider])
+
+    def send(message, **fields):
+        provider.results.append(llm.ProviderResult(_interpretation(language="hinglish", **fields)))
+        return asyncio.run(workflow.handle_customer_message(workflow_db, conv.id, message))[0]
+
+    send("kal subah", entities={"date": "2026-01-06", "slot": "morning"})
+    first = conv.pending_action["version"]
+    assert "dopahar" in send(
+        "12 bje ke bad karna", entities={"slot": "afternoon"}, dialogue_act="revise"
+    )
+    second = conv.pending_action["version"]
+    assert second != first
+    assert provider.calls[-1][1].recent_decisions[-1]["slot"] == "morning"
+    assert not FakeTms.writes
+    for message, version in [("wahi kar do", first), ("only if possible", second)]:
+        send(
+            message,
+            proposal_version=version,
+            customer_confirmation="confirmed",
+            dialogue_act="accept",
+        )
+        assert not FakeTms.writes
+    send(
+        "wahi kar do bhai",
+        proposal_version=second,
+        customer_confirmation="confirmed",
+        dialogue_act="accept",
+    )
+    assert len(FakeTms.writes) == 1
+    assert FakeTms.writes[0]["payload"]["slot"] == "afternoon"
+
+
+def test_clock_privacy_and_context():
+    assert not llm.contains_address_like("12 bje ke bad karna")
+    for value in (
+        "Flat 12 bje ke bad",
+        "12 bje ke bad Sharma hospital ke peeche",
+        "mera naam Test hai",
+        "12 Green Residency",
+    ):
+        assert llm.contains_address_like(value)
+    assert "1234" not in llm.redact_for_model("call (1234) 567 891")
+
+
+def test_restoring_prior_proposal_requires_new_consent(workflow_db, monkeypatch):
+    conv, _ = workflow.start_conversation(workflow_db, _ndr("RESTORE"), "test-key")
+    for turn in (f"{_valid_date()} morning", "evening"):
+        asyncio.run(workflow.handle_customer_message(workflow_db, conv.id, turn))
+    version = conv.pending_action["version"]
+    monkeypatch.setattr(workflow.settings, "llm_provider", "gemini")
+    provider = ScriptedProvider(
+        "gemini", [llm.ProviderResult(_interpretation(dialogue_act="restore"))]
+    )
+    monkeypatch.setattr(llm, "providers_from_settings", lambda: [provider])
+    asyncio.run(workflow.handle_customer_message(workflow_db, conv.id, "the previous one please"))
+    assert conv.pending_action["version"] != version
+    assert conv.pending_action["payload"]["slot"] == "morning"
+    assert not FakeTms.writes
+
+
+def test_sunday_correction_retains_slot_without_old_consent(workflow_db, monkeypatch):
+    from scripts.evaluate_samples import _FrozenDateTime
+
+    monkeypatch.setattr(workflow, "datetime", _FrozenDateTime)
+    conv, _ = workflow.start_conversation(workflow_db, _ndr("INVALID-REVISE"), "test-key")
+
+    def send(text):
+        return asyncio.run(workflow.handle_customer_message(workflow_db, conv.id, text))[0]
+
+    send("tomorrow morning")
+    send("Sunday afternoon")
+    assert conv.phase == "collecting"
+    assert not conv.pending_action["payload"].get("date")
+    send("yes")
+    assert not FakeTms.writes
+    send("2026-01-07")
+    assert conv.pending_action["payload"]["slot"] == "afternoon"
+    assert conv.phase == "confirming"
+    send("haa theek hai")
+    assert FakeTms.writes[0]["payload"]["date"] == "2026-01-07"
+
+
+def test_gemini_429_pauses_the_next_call(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm.GeminiProvider, "_cooldown", {})
+
+    def rate_limit(request):
+        calls.append(1)
+        return httpx.Response(429, headers={"Retry-After": "20"})
+
+    provider = llm.GeminiProvider(api_key="fake", transport=httpx.MockTransport(rate_limit))
+    context = llm.InterpretationContext(
+        "en", "CUSTOMER_NOT_REACHABLE", "initial", None, datetime.now(IST).date()
+    )
+    for error in ("http_429", "cooldown"):
+        with pytest.raises(llm.LLMProviderError, match=error):
+            asyncio.run(provider.interpret("tomorrow", context))
+    assert len(calls) == 1
+
+
+def test_roman_tamil_and_fallback_day_labels(monkeypatch):
+    from scripts.evaluate_samples import _FrozenDateTime
+
+    monkeypatch.setattr(workflow, "datetime", _FrozenDateTime)
+    assert workflow._date_slot("naalai maalai") == ("2026-01-06", "evening")
+    assert workflow._date_slot("07 Jan afternoon") == ("2026-01-07", "afternoon")
+
+
+@pytest.mark.parametrize(
+    "act,confirmation", [("ask", "declined"), ("conditional", "not_yet"), ("ask", "confirmed")]
+)
+def test_eta_detour_cannot_cancel_or_confirm(workflow_db, monkeypatch, act, confirmation):
+    c, _ = workflow.start_conversation(workflow_db, _ndr("ETA"), "test-key")
+    asyncio.run(workflow.handle_customer_message(workflow_db, c.id, f"{_valid_date()} afternoon"))
+    before = c.pending_action.copy()
+    monkeypatch.setattr(workflow.settings, "llm_provider", "gemini")
+    provider = ScriptedProvider(
+        "gemini",
+        [
+            llm.ProviderResult(
+                _interpretation(
+                    intent="question",
+                    question_topic="timing",
+                    dialogue_act=act,
+                    customer_confirmation=confirmation,
+                )
+            )
+        ],
+    )
+    monkeypatch.setattr(llm, "providers_from_settings", lambda: [provider])
+    reply = asyncio.run(workflow.handle_customer_message(workflow_db, c.id, "What time exactly?"))
+    assert "exact time" in reply[0]
+    assert c.pending_action == before and c.phase == "confirming"
+    assert not FakeTms.writes
+
+
+def test_consent_can_restate_current_slot_but_not_another_action():
+    from app import dialogue
+
+    pending = {"type": "reattempt", "version": 4, "payload": {"slot": "afternoon"}}
+    yes = _interpretation(
+        dialogue_act="accept",
+        proposal_version=4,
+        customer_confirmation="confirmed",
+        entities={"slot": "afternoon"},
+    )
+    assert dialogue.semantic_consent("dopahar mein kar dijiye", yes, pending)
+    assert not dialogue.semantic_consent("dopahar mein kar dijiye", yes, {**pending, "version": 5})
+    assert not dialogue.semantic_consent("yes", yes, {**pending, "payload": {"slot": "morning"}})
+    assert not dialogue.direct_consent_matches("yes return", pending)
+    assert not workflow._is_affirmative("yes change")
+
+
+def test_address_missing_landmark_can_be_answered_without_label(workflow_db):
+    conv, _ = workflow.start_conversation(
+        workflow_db, _ndr("LANDMARK", reason="ADDRESS_ISSUE"), "test-key"
+    )
+
+    def send(text):
+        return asyncio.run(workflow.handle_customer_message(workflow_db, conv.id, text))[0]
+
+    assert "landmark" in send("Flat 17 Sample Heights, PIN 411001")
+    assert "confirm" in send("Test Library")
+    assert conv.pending_action["pincode"] == "411001"
+    assert not FakeTms.writes
+    send("yes")
+    assert FakeTms.writes[0]["payload"]["landmark"] == "Test Library"
+
+
+@pytest.mark.parametrize(
+    "question,lang",
+    [
+        ("konsa order?", "hinglish"),
+        ("kaun sa parcel", "hinglish"),
+        ("which order?", "en"),
+        ("कौन सा ऑर्डर?", "hi"),
+        ("எந்த ஆர்டர்?", "ta"),
+    ],
+)
+def test_order_question_recognition_is_not_payment_consent(workflow_db, question, lang):
+    ndr = _ndr("COD-FACTS", reason="COD_NOT_READY")
+    ndr["customer"]["preferred_language"] = lang
+    ndr["items"] = [{"name": "Kurta", "qty": 2, "sku": "SECRET-SKU"}, {"name": "Scarf", "qty": 1}]
+    c, opening = workflow.start_conversation(workflow_db, ndr, "test-key")
+    assert "Kurta" in opening and "Test brand" in opening
+
+    def send(text):
+        return asyncio.run(workflow.handle_customer_message(workflow_db, c.id, text))[0]
+
+    send("prepaid")
+    workflow_db.expire_all()
+    reply = send(question)
+    assert "Kurta × 2" in reply and "Scarf" in reply and "SECRET-SKU" not in reply
+    assert c.phase == "recognizing"
+    send("yes")
+    assert not FakeTms.writes and c.phase == "confirming"
+    send("yes")
+    assert len(FakeTms.writes) == 1 and FakeTms.writes[0]["action"] == "prepaid"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "kya order kia tha exactly?",
+        "what did I order exactly?",
+    ],
+)
+def test_order_identity_question_is_distinct_from_price_question(workflow_db, question):
+    ndr = _ndr("COD-PRICE", reason="COD_NOT_READY")
+    ndr["customer"]["preferred_language"] = "hinglish"
+    ndr["items"] = [{"name": "Cotton Kurta", "qty": 1}]
+    conversation, _ = workflow.start_conversation(workflow_db, ndr, "test-key")
+
+    def send(text):
+        return asyncio.run(workflow.handle_customer_message(workflow_db, conversation.id, text))[0]
+
+    identity_reply = send(question)
+    assert "Cotton Kurta" in identity_reply
+    assert "yaad hai" in identity_reply
+    assert conversation.phase == "recognizing"
+
+    amount_reply = send("kitne pese dene hai?")
+    assert "total amount nahi dikh raha" in amount_reply
+    assert "order details check kar lijiye" in amount_reply
+    assert "yaad hai" not in amount_reply
+    assert conversation.phase == "recognizing"
+    assert not FakeTms.writes
+
+
+def test_payment_question_preserves_a_pending_confirmation(workflow_db):
+    conversation, _ = workflow.start_conversation(
+        workflow_db, _ndr("PRICE-PENDING", reason="COD_NOT_READY"), "test-key"
+    )
+    date = _valid_date()
+    asyncio.run(workflow.handle_customer_message(workflow_db, conversation.id, f"{date} evening"))
+    pending = dict(conversation.pending_action)
+
+    reply = asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "kitne paise dene hain?")
+    )[0]
+
+    assert "total amount nahi dikh raha" in reply
+    assert "confirm" in reply.lower()
+    assert conversation.phase == "confirming"
+    assert conversation.pending_action == pending
+    assert not FakeTms.writes
+
+
+def test_model_order_guess_does_not_replace_a_delivery_preference(workflow_db, monkeypatch):
+    ndr = _ndr("PRICE-FOLLOWUP", reason="COD_NOT_READY")
+    ndr["items"] = [{"name": "Cotton Kurta", "qty": 1}]
+    conversation, _ = workflow.start_conversation(workflow_db, ndr, "test-key")
+    asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "kya order kia tha?")
+    )
+    asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "kitne pese dene hai?")
+    )
+
+    monkeypatch.setattr(workflow.settings, "llm_provider", "gemini")
+    provider = ScriptedProvider(
+        "gemini",
+        [
+            llm.ProviderResult(
+                _interpretation(intent="question", question_topic="order", dialogue_act="ask")
+            )
+        ],
+    )
+    monkeypatch.setattr(llm, "providers_from_settings", lambda: [provider])
+    next_delivery_day = datetime.strptime(_valid_date(), "%Y-%m-%d").strftime("%A")
+    reply = asyncio.run(
+        workflow.handle_customer_message(
+            workflow_db, conversation.id, f"{next_delivery_day} evening"
+        )
+    )[0]
+
+    assert "confirm" in reply.lower()
+    assert conversation.phase == "confirming"
+    assert len(provider.calls) == 1
+    assert not FakeTms.writes
+
+
+def test_model_payment_topic_does_not_repeat_order_identification(workflow_db, monkeypatch):
+    ndr = _ndr("MODEL-PRICE", reason="COD_NOT_READY")
+    ndr["items"] = [{"name": "Cotton Kurta", "qty": 1}]
+    conversation, _ = workflow.start_conversation(workflow_db, ndr, "test-key")
+    monkeypatch.setattr(workflow.settings, "llm_provider", "gemini")
+    provider = ScriptedProvider(
+        "gemini",
+        [
+            llm.ProviderResult(
+                _interpretation(
+                    intent="question",
+                    question_topic="payment",
+                    dialogue_act="ask",
+                    customer_confirmation="not_yet",
+                )
+            )
+        ],
+    )
+    monkeypatch.setattr(llm, "providers_from_settings", lambda: [provider])
+
+    reply = asyncio.run(
+        workflow.handle_customer_message(
+            workflow_db, conversation.id, "Can you tell me what remains to settle?"
+        )
+    )[0]
+
+    assert "delivery record" in reply
+    assert "yaad hai" not in reply
+    assert conversation.phase == "initial"
+    assert not FakeTms.writes
+
+
+def test_model_cannot_skip_refusal_clarification(workflow_db, monkeypatch):
+    conversation, _ = workflow.start_conversation(
+        workflow_db, _ndr("RTO-MODEL", reason="CUSTOMER_REFUSED"), "test-key"
+    )
+    monkeypatch.setattr(workflow.settings, "llm_provider", "gemini")
+    provider = ScriptedProvider(
+        "gemini",
+        [
+            llm.ProviderResult(
+                _interpretation(intent="rto", question_topic="other", dialogue_act="unclear")
+            )
+        ],
+    )
+    monkeypatch.setattr(llm, "providers_from_settings", lambda: [provider])
+
+    reply = asyncio.run(
+        workflow.handle_customer_message(workflow_db, conversation.id, "what do you mean?")
+    )[0]
+
+    assert "schedule another delivery" in reply.lower()
+    assert conversation.phase == "clarifying_refusal"
+    assert provider.calls == []
+    assert not FakeTms.writes
+
+
+def test_missing_item_and_legacy_order_lookup(workflow_db, monkeypatch):
+    ndr = _ndr("FACTS-1234", reason="COD_NOT_READY")
+    c, _ = workflow.start_conversation(workflow_db, ndr, "test-key")
+
+    async def lookup(self, awb):
+        return {**ndr, "items": [{"name": "Wrong item"}], "ndr_id": "another"}
+
+    monkeypatch.setattr(FakeTms, "get_ndr", lookup, raising=False)
+
+    def send(text):
+        return asyncio.run(workflow.handle_customer_message(workflow_db, c.id, text))[0]
+
+    reply = send("which product?")
+    assert "Wrong item" not in reply and "1234" in reply and "FACTS-" not in reply
+
+    async def matching(self, awb):
+        return {**ndr, "items": [{"name": "Verified item"}]}
+
+    monkeypatch.setattr(FakeTms, "get_ndr", matching)
+    assert "Verified item" in send("which product?")
+    send("no")
+    assert c.human_takeover and not FakeTms.writes

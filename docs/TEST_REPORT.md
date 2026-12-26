@@ -1,4 +1,36 @@
-# Release evidence · 24 December 2026
+# Local MVP checks · 26 December 2026
+
+- The maintainer gate passed with 92 backend tests, one PostgreSQL-only skip,
+  a Starlette deprecation warning, six frontend tests, Ruff, mypy, TypeScript,
+  ESLint, API drift check, offline gold replay and Next.js production build.
+- The deterministic gold test checks all 300 supplied cases. A separate
+  dialogue-v3 Gemini-enabled replay matched 300/300 final action categories
+  (94 English, 88 Hinglish, 69 Hindi and 49 Tamil). There were 93 accepted
+  model calls. The rest of the workflow ran locally. The test used a simulated
+  courier, in-memory database and fixed Monday. This was before the final v3.1
+  changes. It does not establish free-form accuracy or production rescue rates.
+- The v3.1 offline matrix passed 260 cases without early writes. The matrix
+  combines 200 revisions with 60 interruptions and checks structured outcomes.
+- The separate generated-customer test initially hit HTTP 429. Subsequent runs
+  exposed a timing question clearing the proposal and an approval that needed
+  another prompt. After fixes, the four-turn Hinglish run used Gemini for each
+  turn. The model labeled the revision as acceptance, but the server blocked
+  the write and updated the slot. The next question retained afternoon. Only
+  the final consent generated one simulated write. The scenario is stochastic.
+- Headless Chrome at 390 by 844 passed a three-turn isolated mock journey and
+  the running local Practice chat with four customer turns. The latter used
+  Saturday 26 December, an unavailable Sunday, Monday 28 December, a noon
+  correction and a confirmation button. Neither test wrote to a live shipment.
+- The installed Ollama qwen3:8b covered 13/13 expected synthetic substrings and
+  flagged neither of two clean messages in 59.95 seconds for six turns. This
+  smoke check measures substring recall only. It cannot certify privacy.
+- GET /v1/ndr returned 200. Two inbox preparations encountered repeated HTTP
+  500 responses from POST /v1/sandbox/ndr. Three active cases remained available
+  (Hindi address, Hinglish COD and Tamil future delivery). The two missing cases
+  are available as practice only until sandbox creation recovers. Public
+  deployment and the unattended worker were deferred.
+
+## Previous release evidence · 24 December 2026
 
 | Check | Result |
 |---|---|
@@ -48,3 +80,28 @@ This creates real sandbox shipments. Do not publish the resulting identifiers.
 
 Record the release SHA, production URL, timestamp, cold and warm latency, scheduler
 HTTP status, takeover result and evaluator timeline verification here after deployment.
+
+## 26 December 2026 · Order identification
+
+The local release gate passed with 98 backend tests, one PostgreSQL-only skip, six frontend tests, offline gold evaluation, static checks and production build. New tests cover all four languages, multiple items, event mismatches and separating recognition from payment consent. Read-only sandbox checks confirmed items on the NDR feed and their absence from shipment detail.
+
+## Demo Lab simplification · 26 December 2026
+
+The release gate passed with 98 backend tests, one PostgreSQL-only skip, six
+frontend tests, static checks, API reference verification and Next.js build.
+The mock refill test excludes resolved, handed-off, takeover and suppressed
+cases and verifies the old records survive. A subsequent mobile sidebar CSS fix
+was checked in Chrome at 320, 390 and 1280 pixels without page overflow. Three
+active cards were present and the default Hinglish practice chat opened. The
+fresh Hinglish sandbox attempt failed with 502 after upstream creation HTTP 500.
+
+## Release cleanup · 26 December 2026
+
+The backend suite passed 106 tests with the PostgreSQL integration test skipped
+and one existing Starlette TestClient deprecation warning. Ruff, mypy and API
+reference checks passed. The full release gate completed, including the offline
+evaluation, ESLint, TypeScript, six Vitest tests and the Next.js production build.
+The Windows shell sandbox
+blocked asyncio loopback, so the backend gate was rerun with loopback available,
+using isolated SQLite and mocked TMS. Vercel reported that the CLI is logged out.
+Hosted API, new sandbox creation, scheduler and PostgreSQL checks remain open.

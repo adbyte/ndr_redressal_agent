@@ -14,3 +14,4 @@ frontend/.next/
 frontend/out/
 frontend/tsconfig.tsbuildinfo
 .local-stack/
+.vercel/

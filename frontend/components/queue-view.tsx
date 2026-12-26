@@ -13,7 +13,7 @@ import {
   formatAge,
   formatDateTime,
   formatNumber,
-  prettyKey,
+  decisionSummary, prettyKey,
   reasonLabel,
 } from "@/components/ui";
 
@@ -520,9 +520,7 @@ export default function QueueView({
                           <time>{formatDateTime(event.created_at)}</time>
                           {Object.keys(event.detail).length > 0 && (
                             <small>
-                              {Object.entries(event.detail)
-                                .map(([key, value]) => `${prettyKey(key)}: ${String(value)}`)
-                                .join(" · ")}
+                              {decisionSummary(event.detail)}
                             </small>
                           )}
                         </div>

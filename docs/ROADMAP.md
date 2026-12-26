@@ -12,3 +12,17 @@
 5. **After pilot** — add tenant-qualified shipment IDs, distributed rate coordination,
    stronger operator identity, delivery completion ingestion and provider cost inputs.
    Consider voice only after consent, budget and provider constraints are resolved.
+
+## Outbound voice decision · 26 December 2026
+
+Defer implementation. No telephony provider or credentials are selected. If revisited,
+voice should be operator-initiated for eligible cases, not triggered for every
+`needs_human` conversation and never for an opted-out customer. Start with structured
+call disposition and operator notes; do not record or transcribe calls without
+separate legal, consent and retention approval. The assignment's optional automated
+voice follow-up remains limited to eligible non-responders and must respect STOP and
+the one-reminder policy.
+
+## 26 December 2026 · Conversation agent
+
+Current local MVP steps and checks are in AGENT_GUIDE.md. Next verify sandbox availability, rerun the hosted checks only when deployment resumes, and extend held-out multilingual privacy and consent evaluation.

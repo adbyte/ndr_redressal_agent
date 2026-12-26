@@ -13,7 +13,8 @@ Target topology only. Record verified URLs and the release SHA in TEST_REPORT.md
 4. Import a second Vercel project using the backend directory and FastAPI preset.
    Set DATABASE_URL, TMS_API_KEY, APP_ENCRYPTION_KEY, OPS_API_TOKEN,
    SCHEDULER_TOKEN and FRONTEND_ORIGIN in the backend project. Use the existing
-   encryption key for the migrated database. Set INPROCESS_WORKERS=false.
+   encryption key for the migrated database. Set APP_ENV=sandbox,
+   EVALUATOR_ENABLED=true and INPROCESS_WORKERS=false for the challenge pilot.
    Run Alembic separately before publishing each schema change.
 5. Set API_ORIGIN in the frontend project to the Vercel backend HTTPS origin
    and redeploy the frontend. Allow public access to the landing page and exact
@@ -31,6 +32,11 @@ Target topology only. Record verified URLs and the release SHA in TEST_REPORT.md
 8. Before submission record the public URL, Git SHA, UTC check time and observed
    latency. Recheck availability through 31 January 2027. Track free quotas and
    cold starts. No uptime guarantee is assumed.
+
+Use a persisted sandbox conversation for the hosted walkthrough. Practice rooms live
+in a single process and can disappear on restart or when another function instance
+handles the request. The public timeout preview is an isolated replay. Confirm new
+sandbox shipment creation before relying on it for the walkthrough.
 
 ## Rollback
 

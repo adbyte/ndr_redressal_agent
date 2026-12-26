@@ -95,6 +95,32 @@ Behavior:
   messages after opt-out return `{"messages": []}`.
 - Unknown conversation → `404`; disabled flag → `404`; malformed/empty text → `422`.
 
+### Refusal, RTO, and human approval
+
+- “I never ordered this” and other order-denial statements are treated as ambiguous:
+  ask once whether the customer still wants delivery or wants the order returned.
+- A clear refusal requires a separate customer confirmation before the RTO TMS write.
+  If the answer remains ambiguous after that clarification, hand the case to an
+  operator without writing RTO.
+- The pilot does not require an additional supervisor approval for every RTO. The
+  customer's explicit confirmation is the write gate; TMS verification is still
+  required before reporting success.
+
+### Order and payment-amount questions
+
+- Questions asking which order/product the delivery is about return the matching
+  NDR's saved brand/items and ask whether the customer recognizes it. Common Hindi
+  and Hinglish spellings such as “kya order kia tha” are handled locally; model
+  topic guesses alone cannot turn an unrelated delivery reply into an order prompt.
+- Questions asking how much is due are treated separately from order identification.
+  The current delivery context does not provide a verified order total, so the reply
+  directs the customer to the store's order confirmation/details instead of guessing.
+- A payment-amount question does not confirm or clear a pending delivery/payment
+  proposal; the existing workflow asks for the missing details or confirmation again.
+  For a COD-not-ready case with no pending proposal, it returns to the COD recovery
+  choice (online payment or another delivery day) after explaining where to check
+  the order total. Other NDR reasons return to the relevant delivery details.
+
 ## Customer chat simulator
 
 - `GET /api/chat/{conversation_id}` — returns `conversation_id`, `status`, `language`,
@@ -104,6 +130,11 @@ Behavior:
 - `POST /api/chat/{conversation_id}/messages` — body `{"text": "string"}`; same
   response shape as evaluator messages endpoint. Messages to opted-out conversations
   return no replies.
+- The simulator GET includes localized `reply_options` for missing dates or slots
+  and `proposal_version`, zero when no versioned proposal awaits confirmation.
+  The web client sends the displayed version in the optional `X-Proposal-Version`
+  POST header. A stale draft receives HTTP 409 without a write. STOP takes precedence.
+  The two evaluator routes retain their original request and response fields.
 
 ## Health
 
@@ -264,11 +295,25 @@ the selected `range` and metric definitions/status metadata.
 
 ## Interactive demo inbox
 
-- GET /api/ops/demo/inbox requires the operator token. Returns recent interactive
-  sandbox cases, their language and status, the saved opening message and the
-  customer simulator link.
+- GET /api/ops/demo/inbox requires the operator token. Returns sandbox_enabled and
+  items containing only active, non-suppressed demo chats on open shipments with no
+  takeover. Each includes language, status, saved opening and customer simulator link.
+  Finished records remain available through Conversations.
 - POST /api/ops/demo/inbox requires the operator token and a configured sandbox.
-  Prepares one active case per preset across English, Hindi, Hinglish and Tamil,
+  Prepares five presets across English, Hindi, Hinglish and Tamil, including refusal,
   reusing active cases. Creates sandbox NDRs and saves agent openings. It returns
   the available items and any failed presets so an operator can retry. A customer
   must enter the simulator to continue a conversation.
+
+- POST /api/ops/demo/practice accepts a supported reason_code and language with
+  the operator token. Returns channel, chat_url and initial_message. The URL is a
+  private capability. Only use fictional customer inputs. GET and POST use the
+  same simulator routes with a practice-prefixed ID. Practice uses separate,
+  in-memory SQLite and a simulated courier. No sandbox credentials, real actions,
+  shared queue or reminder worker. PINs 999999 and 000000 simulate rejection.
+  Access after an hour idle, process restart or eviction returns HTTP 410. Capacity
+  is 24 rooms per process. Use a single process for local practice.
+
+## 26 December 2026 · Order identification
+
+New chat and evaluator openings may identify the brand and NDR items. Order questions use saved details or a read-only lookup matching both AWB and NDR ID. Recognition alone does not authorize a TMS action. The payload shapes and evaluator routes are unchanged.
