@@ -270,33 +270,37 @@ class TmsClient:
     def _backoff(self, attempt: int) -> float:
         return min(0.5 * (2**attempt) + self._random_value() * 0.25, 8.0)
 
-    async def list_ndrs(self, *, status: str = "open", per_page: int = 50) -> list[dict[str, Any]]:
+    async def list_ndr_page(
+        self, *, status: str = "open", page: int = 1, per_page: int = 50
+    ) -> tuple[list[dict[str, Any]], int | None]:
         if status not in {"open", "closed"}:
             raise ValueError("status must be open or closed")
-        page = 1
+        payload = await self.request(
+            "GET",
+            "/v1/ndr",
+            params={"status": status, "page": page, "per_page": min(max(per_page, 1), 50)},
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise TmsError("TMS NDR page did not contain a data array", code="invalid_response")
+        next_page = payload.get("next_page")
+        try:
+            next_page = int(next_page) if next_page is not None else None
+        except (TypeError, ValueError) as exc:
+            raise TmsError(
+                "TMS returned an invalid next_page value", code="invalid_response"
+            ) from exc
+        return [row for row in payload["data"] if isinstance(row, dict)], next_page
+
+    async def list_ndrs(self, *, status: str = "open", per_page: int = 50) -> list[dict[str, Any]]:
+        page: int | None = 1
         seen_pages: set[int] = set()
         records: list[dict[str, Any]] = []
         while page is not None:
             if page in seen_pages:
                 raise TmsError("TMS pagination returned a repeated page", code="invalid_response")
             seen_pages.add(page)
-            payload = await self.request(
-                "GET",
-                "/v1/ndr",
-                params={"status": status, "page": page, "per_page": min(max(per_page, 1), 50)},
-            )
-            if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-                raise TmsError("TMS NDR page did not contain a data array", code="invalid_response")
-            records.extend(row for row in payload["data"] if isinstance(row, dict))
-            next_page = payload.get("next_page")
-            if next_page is None:
-                break
-            try:
-                page = int(next_page)
-            except (TypeError, ValueError) as exc:
-                raise TmsError(
-                    "TMS returned an invalid next_page value", code="invalid_response"
-                ) from exc
+            rows, page = await self.list_ndr_page(status=status, page=page, per_page=per_page)
+            records.extend(rows)
         return records
 
     async def get_ndr(self, awb: str) -> dict[str, Any]:

@@ -182,9 +182,30 @@ def _save_ndr(db: Session, ndr: dict[str, Any], api_key: str) -> tuple[bool, boo
     return created, conversation_created
 
 
-async def _sync_ndrs(db: Session, api_key: str, *, per_page: int = 50) -> dict[str, int]:
+async def _sync_ndrs(
+    db: Session, api_key: str, *, per_page: int = 50, scheduled: bool = False
+) -> dict[str, int]:
+    cursor_detail: dict[str, Any] = {}
     try:
-        rows = await _client(api_key).list_ndrs(status="open", per_page=per_page)
+        client = _client(api_key)
+        if scheduled:
+            rows, first_next_page = await client.list_ndr_page(per_page=25)
+            if first_next_page and first_next_page > 1:
+                saved_page = tms_health(db)["detail"].get("scheduled_next_page")
+                page = (
+                    saved_page
+                    if isinstance(saved_page, int) and saved_page > 1
+                    else first_next_page
+                )
+                backlog, next_page = await client.list_ndr_page(page=page, per_page=25)
+                rows.extend(backlog)
+                cursor_detail["scheduled_next_page"] = (
+                    next_page if next_page and next_page > page else None
+                )
+            else:
+                cursor_detail["scheduled_next_page"] = None
+        else:
+            rows = await client.list_ndrs(status="open", per_page=per_page)
     except TmsError as exc:
         record_tms_failure(
             db,
@@ -207,6 +228,7 @@ async def _sync_ndrs(db: Session, api_key: str, *, per_page: int = 50) -> dict[s
             "last_poll_records": len(rows),
             "last_poll_new_shipments": new_shipments,
             "last_poll_new_conversations": new_conversations,
+            **cursor_detail,
         },
     )
     return {

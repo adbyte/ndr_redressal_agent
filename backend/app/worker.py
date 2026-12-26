@@ -95,7 +95,7 @@ async def run_tick(api_key: str) -> dict:
             with SessionLocal() as db:
                 actions = await workflow.reconcile_pending_actions(db)
             with SessionLocal() as db:
-                poll = await _sync_ndrs(db, api_key)
+                poll = await _sync_ndrs(db, api_key, scheduled=True)
                 await refresh_deliveries(db)
         return {"status": "ok", "reminders": reminders, "actions": actions, "poll": poll}
 

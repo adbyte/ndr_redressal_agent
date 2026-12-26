@@ -1,3 +1,23 @@
+[project]
+name = "dellivery-ndr-backend"
+version = "0.2.0"
+requires-python = ">=3.12"
+# Keep these runtime dependencies aligned with requirements.txt for pip installs.
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.34",
+    "httpx>=0.28",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "pydantic-settings>=2.7",
+    "cryptography>=44",
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+]
+
+[tool.vercel]
+entrypoint = "app.main:app"
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100

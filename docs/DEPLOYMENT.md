@@ -11,6 +11,9 @@ Target topology only. Record verified URLs and the release SHA in TEST_REPORT.md
 3. Import the repository into Vercel, root directory frontend, Next.js preset.
    Reserve the production hostname. Leave NEXT_PUBLIC_API_BASE_URL unset.
 4. Import a second Vercel project using the backend directory and FastAPI preset.
+   Keep the runtime dependencies and `app.main:app` entrypoint in `backend/pyproject.toml`.
+   A Vercel build can finish without validating the app import. Check `/health/ready`
+   on the production alias after each deployment.
    Set DATABASE_URL, TMS_API_KEY, APP_ENCRYPTION_KEY, OPS_API_TOKEN,
    SCHEDULER_TOKEN and FRONTEND_ORIGIN in the backend project. Use the existing
    encryption key for the migrated database. Set APP_ENV=sandbox,

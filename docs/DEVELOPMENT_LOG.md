@@ -141,3 +141,38 @@ license, migrations, scheduler and evaluation fixtures. Codex also corrected a
 type inconsistency in refusal handling and reformatted two existing test files.
 No schema or endpoint changes. The release is still pending Vercel sign-in and
 hosted evaluator, sandbox timeline and scheduler verification.
+
+## Hosted connection setup
+
+Confirmed the existing Supabase connection over TLS and Alembic revision
+`3a7c1d9e4b52`. Enabled `pg_cron` and `pg_net`, generated a local scheduler token,
+and saved the backend origin and scheduler token in Supabase Vault. Schedule the
+worker once the hosted backend passes readiness and accepts an authenticated tick.
+The public frontend rendered, but its proxied readiness returned 404. The backend
+returned `FUNCTION_INVOCATION_FAILED`. Vercel CLI sign-in is required to inspect
+function logs, configure production variables, and redeploy both projects.
+
+After Vercel sign-in, saved `API_ORIGIN` and redeployed the frontend. The public
+homepage returned 200, and frontend readiness now returns the backend's 500
+instead of a local 404. Saved the public frontend origin and non-secret pilot
+settings on the backend. Automatic approval review requires explicit approval
+before transferring the six backend secrets to Vercel. Backend redeploy and
+worker activation remain pending.
+
+After the user authorized the destination, uploaded the six credentials as
+sensitive Vercel Production variables. The runtime logs showed that the original
+backend function had no FastAPI package. Declared Python runtime dependencies and
+the application entrypoint in `backend/pyproject.toml` and deployed the corrected
+backend. Both production aliases returned ready. Public preview and evaluator
+validation passed. Authenticated metrics, shipments and Demo Lab inventory
+returned HTTP 200 through the frontend. No schema or evaluator payload changes.
+
+The first hosted worker tick timed out while processing the sandbox backlog.
+Changed scheduled sync to fetch the first page and one rotating backlog page,
+with 25 records per page and a saved cursor. Manual sync still scans the full
+feed. The targeted backend checks passed with 15 tests and one PostgreSQL-only
+skip. Supabase's signed worker probe returned HTTP 200, reported 50 NDR records,
+and allowed the five-minute Cron job to be enabled. Both hosted evaluator routes
+completed a confirmed reattempt for a new authenticated demo shipment. A separate
+TMS shipment lookup matched the confirmed date and slot. No shipment delivery
+outcome was inferred from that reattempt.

@@ -105,3 +105,20 @@ The Windows shell sandbox
 blocked asyncio loopback, so the backend gate was rerun with loopback available,
 using isolated SQLite and mocked TMS. Vercel reported that the CLI is logged out.
 Hosted API, new sandbox creation, scheduler and PostgreSQL checks remain open.
+
+## Hosted pilot deployment · 26 December 2026
+
+- Public frontend: https://ndr-redressal-agent.vercel.app/
+- Public API: https://backend-jet-three-49.vercel.app/
+- Backend deployment: `dpl_5hhmMdSGbZFukRdHnSe4QRH7s9nH`.
+- Direct and proxied readiness, protected operator access, public preview and the
+  public deployment probe passed. The operator config reported sandbox mode,
+  evaluator enabled and Gemini configured. This check did not measure model quality.
+- Both evaluator routes and the confirmed TMS reattempt passed for one fresh demo
+  shipment. A separate sandbox shipment lookup matched the requested date and slot.
+- A signed request from Supabase pg_net completed with HTTP 200 and fetched 50
+  NDRs. The recurring worker was then enabled at five-minute intervals. Its first
+  two automatic runs, at 16:25 and 16:30 UTC, returned HTTP 200 with worker status `ok`.
+- The local release gate passed after the changes, including 107 backend tests,
+  one PostgreSQL-only skip, six frontend tests, static checks, offline evaluation,
+  API reference verification and the production frontend build.

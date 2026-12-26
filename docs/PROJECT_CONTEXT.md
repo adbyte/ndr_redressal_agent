@@ -4,6 +4,12 @@ Updated 26 December 2026. The [assignment outcomes](requirements-and-outcomes.md
 and [master specification](MASTER_SPEC.md) define the work. Target the earlier
 26 December 23:59 IST deadline. The live link must last through 31 January 2027.
 
+The hosted sandbox pilot uses Vercel for both the [operator console](https://ndr-redressal-agent.vercel.app/)
+and the [FastAPI backend](https://backend-jet-three-49.vercel.app/), with Supabase PostgreSQL
+and a five-minute Cron worker. A fresh sandbox reattempt passed through both public
+evaluator routes and matched the independent TMS lookup. See [release evidence](TEST_REPORT.md)
+for the deployed revision and verified checks.
+
 Start with [architecture](../ARCHITECTURE.md) and [release evidence](TEST_REPORT.md).
 The Next.js login has a disposable timeout replay. Operators authenticate with a
 session token to access the queue, messages, timeline, actions, demo lab and analytics.

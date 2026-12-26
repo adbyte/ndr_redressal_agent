@@ -360,6 +360,7 @@ the selected `range` and metric definitions/status metadata.
 
 - POST /api/preview takes no body. The login screen replays a single lost-response case in disposable SQLite. Returns opening, reply, status and events. No TMS or hosted model calls.
 - POST /internal/worker/tick on the backend only requires Authorization Bearer with SCHEDULER_TOKEN. Unauthenticated requests receive 404. Disabled mode or missing TMS configuration returns 503. A concurrent transaction returns busy. A successful batch returns reminder count, reconciliation totals and poll counts. This operation can persist reminders and import sandbox shipments.
+- Scheduled ingestion reads page one plus at most one rotating backlog page, with up to 25 records per page. The next backlog page is recorded after successful processing. The manual sync stays available for a full scan.
 - POST /api/eval/conversations returns 409 when a previously bound shipment belongs to a different key. Validation responses omit submitted values.
 
 ## Interactive demo inbox

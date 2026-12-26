@@ -15,7 +15,8 @@ def test_postgres_tick_exclusion_and_recovery(monkeypatch):
     assert engine.url.database == "ndr_ci"
     assert engine.url.host in {"127.0.0.1", "localhost"}
 
-    async def fake_poll(db, key):
+    async def fake_poll(db, key, *, scheduled):
+        assert scheduled
         return {"fetched": 0}
 
     async def scenario():
