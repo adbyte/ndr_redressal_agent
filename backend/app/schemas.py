@@ -28,12 +28,34 @@ class ShipmentSummary(BaseModel):
 
 
 class TakeoverRequest(BaseModel):
-    operator: str = Field(default="ops", max_length=100)
+    operator: str = Field(default="ops", min_length=1, max_length=100)
+    reason: str = Field(default="operator takeover", min_length=1, max_length=500)
+
+
+class ReleaseRequest(BaseModel):
+    operator: str = Field(default="ops", min_length=1, max_length=100)
+    reason: str = Field(default="released to automation", min_length=1, max_length=500)
 
 
 class OpsReplyRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
-    operator: str = Field(default="ops", max_length=100)
+    operator: str = Field(default="ops", min_length=1, max_length=100)
+
+
+class ConversationMessageRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    operator: str | None = Field(default=None, max_length=100)
+    as_operator: bool = False
+
+
+class DemoNdrRequest(BaseModel):
+    reason_code: str = Field(default="CUSTOMER_NOT_REACHABLE", max_length=80)
+    language: str = Field(default="en", max_length=20)
+    customer_name: str = Field(default="Demo Customer", max_length=100)
+
+
+class DemoRunRequest(BaseModel):
+    scenario_id: str = Field(min_length=1, max_length=80)
 
 
 class ActionResult(BaseModel):

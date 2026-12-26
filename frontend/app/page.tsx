@@ -1,297 +1,342 @@
 "use client";
 
-import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import type { OpsConfig } from "@/lib/types";
+import PublicPreview from "@/components/public-preview";
+import AnalyticsView from "@/components/analytics-view";
+import ConversationsView from "@/components/conversations-view";
+import DemoView from "@/components/demo-view";
+import LedgerView from "@/components/ledger-view";
+import OverviewView from "@/components/overview-view";
+import QueueView from "@/components/queue-view";
+import SettingsView from "@/components/settings-view";
 
-type Row = {
-  awb: string;
-  brand: string;
-  reason_code: string;
-  city: string;
-  status: string;
-  conversation_id: string | null;
-  conversation_status: string | null;
-  created_at: string;
+type ViewId =
+  | "overview"
+  | "queue"
+  | "conversations"
+  | "ledger"
+  | "analytics"
+  | "demo"
+  | "settings";
+
+type NavItem = {
+  id: ViewId;
+  label: string;
+  group: string;
+  title: string;
+  description: string;
 };
 
-type Metrics = {
-  contacted: number;
-  resolved: number;
-  rescued: number;
-  rescued_percent: number;
-  median_time_to_resolve_seconds: number | null;
-  reattempt_success_percent: number | null;
-  cost_per_rescued_inr: number | null;
-  pending_human: number;
-};
+const NAV_ITEMS: NavItem[] = [
+  {
+    id: "overview",
+    label: "Overview",
+    group: "Operations",
+    title: "Recovery overview",
+    description: "Pilot performance, funnel, NDR reasons and honest metric status labels.",
+  },
+  {
+    id: "queue",
+    label: "NDR Queue",
+    group: "Operations",
+    title: "NDR queue",
+    description: "Filter open delivery exceptions, inspect timeline evidence and route to a human.",
+  },
+  {
+    id: "conversations",
+    label: "Conversations",
+    group: "Operations",
+    title: "Conversations",
+    description: "Inspect decisions, pending confirmations and take over for human replies.",
+  },
+  {
+    id: "ledger",
+    label: "Action Ledger",
+    group: "Operations",
+    title: "Action ledger",
+    description: "Audit every TMS write, idempotency key, response and reconciliation result.",
+  },
+  {
+    id: "analytics",
+    label: "Analytics",
+    group: "Insights",
+    title: "Analytics & cost",
+    description: "Time-ranged funnels, language outcomes, reason distribution and estimated cost model.",
+  },
+  {
+    id: "demo",
+    label: "Demo Lab",
+    group: "Insights",
+    title: "Demo Lab",
+    description: "Run labelled scenarios against the real sandbox or the local timeout fixture.",
+  },
+  {
+    id: "settings",
+    label: "Settings & Integrations",
+    group: "Configuration",
+    title: "Settings & integrations",
+    description: "TMS health, runtime configuration, cost rates and workflow guardrails.",
+  },
+];
 
-type ShipmentPage = { items: Row[]; total: number; total_pages: number };
+const GROUPS = ["Operations", "Insights", "Configuration"];
 
-type Detail = {
-  shipment: { awb: string; brand: string; reason_code: string; city: string; status: string };
-  conversations: Array<{
-    id: string;
-    status: string;
-    language: string;
-    human_takeover: boolean;
-    messages: Array<{ role: string; actor: string; text: string; created_at: string }>;
-  }>;
-  timeline: Array<{ event_type: string; detail: Record<string, unknown>; created_at: string }>;
-};
-
-const emptyMetrics: Metrics = {
-  contacted: 0,
-  resolved: 0,
-  rescued: 0,
-  rescued_percent: 0,
-  median_time_to_resolve_seconds: null,
-  reattempt_success_percent: null,
-  cost_per_rescued_inr: null,
-  pending_human: 0,
-};
+function NavIcon({ id }: { id: ViewId }) {
+  const paths: Record<ViewId, string> = {
+    overview: "M3 3h7v7H3V3zm11 0h7v4h-7V3zM3 14h7v7H3v-7zm11-3h7v10h-7V11z",
+    queue: "M4 5h16v3H4V5zm0 6h16v3H4v-3zm0 6h10v3H4v-3z",
+    conversations: "M4 4h16v11H9l-5 4V4zm4 4h8v2H8V8zm0 4h5v2H8v-2z",
+    ledger: "M6 3h10l4 4v14H6V3zm2 7h8v2H8v-2zm0 4h8v2H8v-2zm7-9v4h4",
+    analytics: "M4 20V10h4v10H4zm6 0V4h4v16h-4zm6 0v-7h4v7h-4z",
+    demo: "M9 3h6v2h2v4l4 9a2 2 0 0 1-2 3H5a2 2 0 0 1-2-3l4-9V5h2V3zm0 10h6l2 5H7l2-5z",
+    settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 4-2.1-.6a7 7 0 0 0-.7-1.7l1.1-1.9-2.1-2.1-1.9 1.1a7 7 0 0 0-1.7-.7L13 4h-3l-.6 2.1a7 7 0 0 0-1.7.7L5.8 5.7 3.7 7.8l1.1 1.9a7 7 0 0 0-.7 1.7L2 12v3l2.1.6a7 7 0 0 0 .7 1.7l-1.1 1.9 2.1 2.1 1.9-1.1a7 7 0 0 0 1.7.7L10 23h3l.6-2.1a7 7 0 0 0 1.7-.7l1.9 1.1 2.1-2.1-1.1-1.9a7 7 0 0 0 .7-1.7L22 15v-3z",
+  };
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="nav-icon">
+      <path d={paths[id]} fill="currentColor" />
+    </svg>
+  );
+}
 
 export default function OpsPage() {
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
-  const [rows, setRows] = useState<Row[]>([]);
-  const [metrics, setMetrics] = useState<Metrics>(emptyMetrics);
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [selectedAwb, setSelectedAwb] = useState("");
-  const [reason, setReason] = useState("");
-  const [brand, setBrand] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalRows, setTotalRows] = useState(0);
-  const [reasons, setReasons] = useState<string[]>([]);
-  const [brands, setBrands] = useState<string[]>([]);
-  const [reply, setReply] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [booting, setBooting] = useState(true);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [activeView, setActiveView] = useState<ViewId>("overview");
+  const [queueNeedsHuman, setQueueNeedsHuman] = useState(false);
+  const [focusConversation, setFocusConversation] = useState<string | null>(null);
+  const [ledgerAwb, setLedgerAwb] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = window.sessionStorage.getItem("ops-token");
-    if (saved) {
-      setToken(saved);
-      setTokenInput(saved);
+    if (!saved) {
+      setBooting(false);
+      return;
     }
+    apiRequest<OpsConfig>("/api/ops/config", {}, saved)
+      .then(() => {
+        setTokenInput(saved);
+        setToken(saved);
+      })
+      .catch(() => {
+        window.sessionStorage.removeItem("ops-token");
+        setAuthError("Your saved session token was rejected. Enter a valid ops token.");
+      })
+      .finally(() => setBooting(false));
   }, []);
 
-  const load = useCallback(async (activeToken: string) => {
-    setError("");
-    try {
-      const query = new URLSearchParams();
-      if (reason) query.set("reason", reason);
-      if (brand) query.set("brand", brand);
-      if (statusFilter) query.set("status", statusFilter);
-      query.set("page", String(page));
-      query.set("per_page", "50");
-      const [list, nextMetrics, filters] = await Promise.all([
-        apiRequest<ShipmentPage>(`/api/ops/shipments?${query}`, {}, activeToken),
-        apiRequest<Metrics>("/api/ops/metrics", {}, activeToken),
-        apiRequest<{ reasons: string[]; brands: string[] }>("/api/ops/config", {}, activeToken),
-      ]);
-      setRows(list.items);
-      setTotalRows(list.total);
-      setTotalPages(Math.max(list.total_pages, 1));
-      setMetrics(nextMetrics);
-      setReasons(filters.reasons);
-      setBrands(filters.brands);
-      if (selectedAwb && list.items.some((item) => item.awb === selectedAwb)) {
-        const nextDetail = await apiRequest<Detail>(`/api/ops/shipments/${encodeURIComponent(selectedAwb)}`, {}, activeToken);
-        setDetail(nextDetail);
-      } else if (list.items.length) {
-        setSelectedAwb(list.items[0].awb);
-        const nextDetail = await apiRequest<Detail>(`/api/ops/shipments/${encodeURIComponent(list.items[0].awb)}`, {}, activeToken);
-        setDetail(nextDetail);
-      } else {
-        setDetail(null);
-        setSelectedAwb("");
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load operations data");
-    }
-  }, [brand, page, reason, selectedAwb, statusFilter]);
-
   useEffect(() => {
-    if (!token) return;
-    void load(token);
-    const timer = window.setInterval(() => void load(token), 8000);
-    return () => window.clearInterval(timer);
-  }, [token, load]);
+    const hash = window.location.hash.replace("#", "");
+    if (NAV_ITEMS.some((item) => item.id === hash)) {
+      setActiveView(hash as ViewId);
+    }
+  }, []);
 
   async function connect(event: FormEvent) {
     event.preventDefault();
     const cleaned = tokenInput.trim();
-    if (!cleaned) return;
-    window.sessionStorage.setItem("ops-token", cleaned);
-    setToken(cleaned);
-  }
-
-  async function openShipment(awb: string) {
-    setSelectedAwb(awb);
-    if (!token) return;
-    try {
-      const next = await apiRequest<Detail>(`/api/ops/shipments/${encodeURIComponent(awb)}`, {}, token);
-      setDetail(next);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load shipment");
+    if (!cleaned) {
+      setAuthError("Enter the ops access token.");
+      return;
     }
-  }
-
-  async function syncTms() {
-    setBusy(true);
+    setAuthBusy(true);
+    setAuthError("");
     try {
-      await apiRequest("/api/ops/sync", { method: "POST" }, token);
-      await load(token);
+      await apiRequest<OpsConfig>("/api/ops/config", {}, cleaned);
+      window.sessionStorage.setItem("ops-token", cleaned);
+      setToken(cleaned);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "TMS sync failed");
+      setAuthError(cause instanceof Error ? cause.message : "Could not reach the backend");
     } finally {
-      setBusy(false);
+      setAuthBusy(false);
     }
   }
 
-  async function takeover() {
-    const conversation = detail?.conversations.at(-1);
-    if (!conversation) return;
-    setBusy(true);
-    try {
-      await apiRequest(`/api/ops/conversations/${conversation.id}/takeover`, {
-        method: "POST",
-        body: JSON.stringify({ operator: "Ops desk" }),
-      }, token);
-      await load(token);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not take over");
-    } finally {
-      setBusy(false);
-    }
+  function signOut() {
+    window.sessionStorage.removeItem("ops-token");
+    setToken("");
+    setTokenInput("");
+    setFocusConversation(null);
+    setLedgerAwb(null);
   }
 
-  async function sendReply(event: FormEvent) {
-    event.preventDefault();
-    const conversation = detail?.conversations.at(-1);
-    if (!conversation || !reply.trim()) return;
-    setBusy(true);
-    try {
-      await apiRequest(`/api/ops/conversations/${conversation.id}/messages`, {
-        method: "POST",
-        body: JSON.stringify({ text: reply.trim(), operator: "Ops desk" }),
-      }, token);
-      setReply("");
-      await load(token);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not send reply");
-    } finally {
-      setBusy(false);
-    }
+  function navigate(view: ViewId) {
+    setActiveView(view);
+    window.history.replaceState(null, "", `#${view}`);
+  }
+
+  function openQueue(needsHuman = false) {
+    setQueueNeedsHuman(needsHuman);
+    navigate("queue");
+  }
+
+  function openConversation(conversationId: string) {
+    setFocusConversation(conversationId);
+    navigate("conversations");
+  }
+
+  function openLedger(awb: string) {
+    setLedgerAwb(awb);
+    navigate("ledger");
+  }
+
+  if (booting) {
+    return (
+      <main className="login-shell">
+        <div className="login-card small-card">
+          <div className="brand-mark">D</div>
+          <p className="eyebrow">DELLIVERY · LAST-MILE OPERATIONS</p>
+          <h1>Opening console…</h1>
+        </div>
+      </main>
+    );
   }
 
   if (!token) {
     return (
       <main className="login-shell">
-        <form className="login-card" onSubmit={connect}>
-          <div className="brand-mark">D</div>
-          <p className="eyebrow">DELLIVERY · LAST-MILE OPERATIONS</p>
-          <h1>Recovery control center</h1>
-          <p className="muted">Enter the ops access token configured for this deployment. It stays in this browser session.</p>
-          <label htmlFor="ops-token">Ops access token</label>
-          <input id="ops-token" type="password" autoComplete="current-password" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
-          <button className="primary full" type="submit">Open console</button>
-          {error && <p className="error">{error}</p>}
-        </form>
+        <div className="login-layout">
+          <section className="login-card">
+            <div className="brand-mark">D</div>
+            <p className="eyebrow">DELLIVERY · LAST-MILE OPERATIONS</p>
+            <h1>NDR recovery control center</h1>
+            <p className="muted">
+              Inspect NDR exceptions, human-supervised customer conversations, verified TMS write-backs and cost
+              reporting. The ops token stays in this browser session only and is never logged.
+            </p>
+            <form onSubmit={connect}>
+              <label htmlFor="ops-token">Ops access token</label>
+              <input
+                id="ops-token"
+                type="password"
+                autoComplete="current-password"
+                value={tokenInput}
+                onChange={(event) => setTokenInput(event.target.value)}
+                placeholder="Enter OPS_API_TOKEN"
+              />
+              <button className="primary full" type="submit" disabled={authBusy}>
+                {authBusy ? "Verifying…" : "Open console"}
+              </button>
+            </form>
+            <PublicPreview />
+            {authError && <p className="error" role="alert">{authError}</p>}
+            <p className="login-footnote">
+              Evaluator keys are never shown in this console. TMS writes require explicit customer confirmation.
+            </p>
+          </section>
+          <aside className="login-aside">
+            <p className="eyebrow">PILOT GUARDRAILS</p>
+            <h2>Human-supervised recovery, not blind automation.</h2>
+            <ul>
+              <li>STOP opt-outs are honored before any TMS write and permanently suppress the customer.</li>
+              <li>At most one reminder per conversation; any customer reply cancels it.</li>
+              <li>No refunds, discounts or free-delivery promises.</li>
+              <li>Writes are verified against the TMS timeline; ambiguous outcomes become human review.</li>
+              <li>Simulator traffic is labelled separately from live provider messaging.</li>
+            </ul>
+          </aside>
+        </div>
       </main>
     );
   }
 
-  const activeConversation = detail?.conversations.at(-1);
-  const formatSeconds = (seconds: number | null) => seconds === null ? "—" : seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))}m` : `${(seconds / 3600).toFixed(1)}h`;
+  const current = NAV_ITEMS.find((item) => item.id === activeView) ?? NAV_ITEMS[0];
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand-lockup"><div className="brand-mark small">D</div><div><strong>Dellivery</strong><span>NDR recovery</span></div></div>
-        <div className="top-actions"><span className="live-dot">Live operations</span><button className="secondary" onClick={syncTms} disabled={busy}>{busy ? "Working…" : "Sync TMS"}</button><button className="quiet" onClick={() => { window.sessionStorage.removeItem("ops-token"); setToken(""); }}>Sign out</button></div>
-      </header>
-
-      <section className="page-heading">
-        <div><p className="eyebrow">OPERATIONS OVERVIEW</p><h1>NDR recovery desk</h1><p className="muted">Resolve delivery exceptions with clear customer consent and TMS write-back.</p></div>
-        <div className="heading-date">{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date())}</div>
-      </section>
-
-      <section className="metrics-grid">
-        <Metric label="Contacted" value={metrics.contacted.toLocaleString("en-IN")} note="NDR conversations started" />
-        <Metric label="Resolved" value={metrics.resolved.toLocaleString("en-IN")} note="Confirmed outcomes written" />
-        <Metric label="Rescued" value={`${metrics.rescued_percent}%`} note={`${metrics.rescued} deliveries saved`} accent />
-        <Metric label="Median resolution" value={formatSeconds(metrics.median_time_to_resolve_seconds)} note="Target: under 2 hours" />
-        <Metric label="Needs a human" value={metrics.pending_human.toLocaleString("en-IN")} note="Awaiting ops attention" />
-        <Metric label="Model cost / rescue" value={metrics.cost_per_rescued_inr === null ? "—" : `₹${metrics.cost_per_rescued_inr}`} note="Model cost only · set usage rate" />
-        <Metric label="Re-attempt success" value={metrics.reattempt_success_percent === null ? "—" : `${metrics.reattempt_success_percent}%`} note="Awaiting completion events" />
-      </section>
-
-      {error && <div className="alert" role="alert">{error}</div>}
-
-      <section className="workbench">
-        <aside className="queue-panel">
-          <div className="queue-heading"><div><h2>Shipment queue</h2><span>{totalRows} cases</span></div><button className="icon-button" title="Refresh" onClick={() => void load(token)}>↻</button></div>
-          <div className="filters">
-            <label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}><option value="">All</option>{["open", "closed"].map((item) => <option key={item}>{item}</option>)}</select></label>
-            <label>Reason<select value={reason} onChange={(event) => { setReason(event.target.value); setPage(1); }}><option value="">All reasons</option>{reasons.map((item) => <option key={item}>{item}</option>)}</select></label>
-            <label>Brand<select value={brand} onChange={(event) => { setBrand(event.target.value); setPage(1); }}><option value="">All brands</option>{brands.map((item) => <option key={item}>{item}</option>)}</select></label>
+    <div className="console-shell">
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <div className="brand-mark small">D</div>
+          <div>
+            <strong>Dellivery</strong>
+            <span>NDR recovery console</span>
           </div>
-          <div className="queue-list">
-            {rows.map((row) => <button key={row.awb} className={`queue-item ${selectedAwb === row.awb ? "selected" : ""}`} onClick={() => void openShipment(row.awb)}>
-              <div className="queue-item-top"><strong>{row.awb}</strong><StatusPill value={row.conversation_status ?? row.status} /></div>
-              <div className="queue-item-brand">{row.brand || "Unknown brand"} <span>·</span> {row.city || "City unknown"}</div>
-              <div className="queue-item-reason">{row.reason_code.replaceAll("_", " ").toLowerCase()}</div>
-            </button>)}
-            {!rows.length && <div className="empty-state">No shipments found. Try syncing the TMS.</div>}
-          </div>
-          <div className="queue-pagination"><button className="quiet" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>← Previous</button><span>Page {page} / {totalPages}</span><button className="quiet" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}>Next →</button></div>
-        </aside>
+        </div>
+        <nav className="sidebar-nav" aria-label="Console views">
+          {GROUPS.map((group) => (
+            <div className="nav-group" key={group}>
+              <span className="nav-group-label">{group}</span>
+              {NAV_ITEMS.filter((item) => item.group === group).map((item) => (
+                <button
+                  key={item.id}
+                  className={`nav-item ${activeView === item.id ? "active" : ""}`}
+                  onClick={() => {
+                    if (item.id === "queue") setQueueNeedsHuman(false);
+                    if (item.id === "ledger") setLedgerAwb(null);
+                    navigate(item.id);
+                  }}
+                >
+                  <NavIcon id={item.id} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <button className="quiet compact sidebar-signout" onClick={signOut}>
+            Sign out
+          </button>
+        </div>
+      </aside>
 
-        <section className="detail-panel">
-          {!detail ? <div className="empty-state centered">Select a shipment to review its conversation and timeline.</div> : <>
-            <div className="detail-heading">
-              <div><p className="eyebrow">SHIPMENT · {detail.shipment.brand || "BRAND"}</p><h2>{detail.shipment.awb}</h2><p className="muted">{detail.shipment.reason_code.replaceAll("_", " ").toLowerCase()} · {detail.shipment.city}</p></div>
-              <div className="detail-actions">{activeConversation && <Link className="secondary link-button" href={`/chat/${activeConversation.id}`} target="_blank">Open customer chat ↗</Link>}<button className="primary" onClick={takeover} disabled={busy || !activeConversation || activeConversation.human_takeover}>Take over</button></div>
-            </div>
-            <div className="detail-columns">
-              <section className="conversation-panel">
-                <div className="section-title"><h3>Conversation</h3><span>{activeConversation?.language.toUpperCase() ?? "—"}</span></div>
-                <div className="message-list">
-                  {activeConversation?.messages.map((message, index) => <div key={`${message.created_at}-${index}`} className={`message-row ${message.role === "customer" ? "from-customer" : "from-agent"}`}>
-                    <div className="message-bubble"><span className="message-sender">{message.actor === "agent" ? "Dellivery assistant" : message.actor}</span><p>{message.text}</p><time>{new Date(message.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</time></div>
-                  </div>)}
-                  {!activeConversation?.messages.length && <div className="empty-state">No messages yet.</div>}
-                </div>
-                <form className="reply-form" onSubmit={sendReply}>
-                  <textarea aria-label="Operator reply" placeholder={activeConversation?.human_takeover ? "Reply as ops…" : "Take over to send a reply"} value={reply} onChange={(event) => setReply(event.target.value)} disabled={!activeConversation?.human_takeover} />
-                  <button className="primary" disabled={busy || !activeConversation?.human_takeover || !reply.trim()}>Send reply</button>
-                </form>
-              </section>
-              <section className="timeline-panel">
-                <div className="section-title"><h3>Shipment timeline</h3><span>{detail.timeline.length} events</span></div>
-                <div className="timeline-list">
-                  {detail.timeline.map((event, index) => <div className="timeline-event" key={`${event.event_type}-${index}`}><div className="timeline-marker" /><div><strong>{event.event_type.replaceAll(".", " ").replaceAll("_", " ")}</strong><time>{new Date(event.created_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</time>{Object.keys(event.detail).length > 0 && <small>{Object.entries(event.detail).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</small>}</div></div>)}
-                  {!detail.timeline.length && <div className="empty-state">Timeline events will appear here.</div>}
-                </div>
-              </section>
-            </div>
-          </>}
-        </section>
-      </section>
-      <footer className="footer-note">Human-supervised automation · STOP requests are always honored · No discounts or refunds are promised</footer>
-    </main>
+      <div className="console-main">
+        <header className="console-topbar">
+          <div className="topbar-title">
+            <p className="eyebrow">{current.group.toUpperCase()}</p>
+            <h1>{current.title}</h1>
+            <p className="muted">{current.description}</p>
+          </div>
+          <div className="top-actions">
+            <span className="channel-badge" title="Customer turns are simulator/evaluator traffic; no WhatsApp provider is configured.">
+              Simulator channel
+            </span>
+            <span className="heading-date">
+              {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date())}
+            </span>
+            <button className="secondary compact top-signout" onClick={signOut}>
+              Sign out
+            </button>
+          </div>
+        </header>
+
+        <main className="console-content">
+          {activeView === "overview" && (
+            <OverviewView
+              token={token}
+              onOpenQueue={openQueue}
+              onOpenAnalytics={() => navigate("analytics")}
+            />
+          )}
+          {activeView === "queue" && (
+            <QueueView
+              token={token}
+              initialNeedsHuman={queueNeedsHuman}
+              onOpenConversation={openConversation}
+            />
+          )}
+          {activeView === "conversations" && (
+            <ConversationsView
+              token={token}
+              focusConversationId={focusConversation}
+              onFocusConsumed={() => setFocusConversation(null)}
+              onOpenLedger={openLedger}
+            />
+          )}
+          {activeView === "ledger" && <LedgerView token={token} presetAwb={ledgerAwb} />}
+          {activeView === "analytics" && <AnalyticsView token={token} />}
+          {activeView === "demo" && <DemoView token={token} onOpenConversation={openConversation} />}
+          {activeView === "settings" && <SettingsView token={token} />}
+        </main>
+        <footer className="console-footer">
+          Human-supervised automation · STOP requests are always honored · No discounts or refunds are promised ·
+          TMS writes are verified, never assumed
+        </footer>
+      </div>
+    </div>
   );
-}
-
-function Metric({ label, value, note, accent = false }: { label: string; value: string; note: string; accent?: boolean }) {
-  return <article className={`metric-card ${accent ? "metric-accent" : ""}`}><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
-}
-
-function StatusPill({ value }: { value: string }) {
-  const status = value.replaceAll("_", " ");
-  return <span className={`status-pill status-${value.replaceAll("_", "-")}`}>{status}</span>;
 }

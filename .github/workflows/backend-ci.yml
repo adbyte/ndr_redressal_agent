@@ -1,0 +1,91 @@
+name: Backend CI
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "docs/*[Aa][Pp][Ii]*.md"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "docs/*[Aa][Pp][Ii]*.md"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Never touch the live sandbox in CI.
+      TMS_API_KEY: ""
+      EVALUATOR_ENABLED: "false"
+      INPROCESS_WORKERS: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Ruff lint
+        run: python -m ruff check .
+
+      - name: Ruff format check
+        run: python -m ruff format --check .
+
+      - name: Type check key modules
+        run: python -m mypy app scripts
+
+      - name: Migration validation (fresh and legacy schemas)
+        run: |
+          export APP_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+          python -m scripts.migrate_db
+        env:
+          DATABASE_URL: sqlite:///./ci_migration_check.db
+
+      - name: Tests (unit, integration with mocked TMS, migration)
+        run: python -m pytest -q
+
+      - name: Offline evaluation smoke check
+        run: python -m scripts.evaluate_samples --output /tmp/ci_eval_report.json
+
+      - name: Check endpoint documentation
+        run: python -m scripts.api_reference --check
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ndr_ci
+          POSTGRES_PASSWORD: ci_only
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:ci_only@127.0.0.1:5432/ndr_ci
+      NDR_TEST_POSTGRES: "1"
+      INPROCESS_WORKERS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: |
+          export APP_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+          python -m scripts.migrate_db
+          python -m pytest -q tests/test_postgres_tick.py

@@ -1,0 +1,4 @@
+interface:
+  display_name: "NDR Project Maintainer"
+  short_description: "Audit, test and release the NDR pilot safely"
+  default_prompt: "Use $ndr-project-maintainer to check this NDR change and update the project documentation."

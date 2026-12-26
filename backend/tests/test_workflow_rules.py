@@ -1,3 +1,4 @@
+from app.security import mask_sensitive_text
 from app.workflow import (
     _address_details,
     _is_abusive,
@@ -5,7 +6,6 @@ from app.workflow import (
     _is_stop,
     detect_language,
 )
-from app.security import mask_sensitive_text
 
 
 def test_affirmative_phrases_accept_confirmation_in_sample_languages():
@@ -38,6 +38,38 @@ def test_address_extraction_does_not_keep_invalid_short_pincode_in_line1():
     unlabelled = _address_details("Flat 302, Shanti Apartments, SBI ATM ke paas, 41102")
     assert "41102" not in (unlabelled["line1"] or "")
     assert unlabelled["landmark"] == "SBI ATM"
+
+
+def test_address_extraction_strips_multilingual_conversational_preambles():
+    cases = [
+        (
+            "The address is wrong. It is Flat 302, Shanti Apartments, Sector 21, near SBI ATM, pincode 560038",
+            "SBI ATM",
+            "560038",
+        ),
+        (
+            "Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 411021",
+            "SBI ATM",
+            "411021",
+        ),
+        (
+            "முகவரி தவறு. B-17, Green Park Extension, Hanuman temple அருகில், பின்கோடு 600020",
+            "Hanuman temple",
+            "600020",
+        ),
+        (
+            "पता गलत है। Plot 9, Lane 4, Shivaji Colony, Reliance Fresh के पास, पिनकोड 110016",
+            "Reliance Fresh",
+            "110016",
+        ),
+    ]
+    for text, landmark, pincode in cases:
+        result = _address_details(text)
+        assert result["pincode"] == pincode
+        assert result["landmark"] == landmark
+        line1 = result["line1"] or ""
+        for preamble in ("address", "wrong", "It is", "galat", "முகவரி", "पता"):
+            assert preamble not in line1
 
 
 def test_pii_redaction_masks_contact_details_and_known_address_values():

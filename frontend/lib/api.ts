@@ -1,4 +1,5 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ??
+  (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000");
 
 export async function apiRequest<T>(
   path: string,
@@ -15,7 +16,21 @@ export async function apiRequest<T>(
   const response = await fetch(`${API_BASE}${path}`, { ...options, headers, cache: "no-store" });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed (${response.status})`);
+    const message =
+      (typeof body.detail === "string" && body.detail) ||
+      body.error?.message ||
+      `Request failed (${response.status})`;
+    throw new Error(message);
   }
   return response.json() as Promise<T>;
+}
+
+export function rangeQuery(rangeKey: string, dateFrom?: string, dateTo?: string): string {
+  const params = new URLSearchParams();
+  params.set("range", rangeKey);
+  if (rangeKey === "custom") {
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
+  }
+  return params.toString();
 }

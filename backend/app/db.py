@@ -1,5 +1,5 @@
-from collections.abc import Generator
 import json
+from collections.abc import Generator
 
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -25,26 +25,36 @@ def initialize_database(bind=engine) -> None:
         if "shipments" in tables:
             columns = {column["name"] for column in inspector.get_columns("shipments")}
             if "customer_key_hash" not in columns:
-                connection.execute(text("ALTER TABLE shipments ADD COLUMN customer_key_hash VARCHAR(64)"))
+                connection.execute(
+                    text("ALTER TABLE shipments ADD COLUMN customer_key_hash VARCHAR(64)")
+                )
 
         if "messages" in tables:
             columns = {column["name"] for column in inspector.get_columns("messages")}
             if "text_ciphertext" not in columns:
                 connection.execute(text("ALTER TABLE messages ADD COLUMN text_ciphertext TEXT"))
-                rows = connection.execute(
-                    text("SELECT id, text FROM messages WHERE text IS NOT NULL")
-                ).mappings().all()
-                for row in rows:
-                    connection.execute(
-                        text(
-                            "UPDATE messages SET text_ciphertext = :ciphertext, "
-                            "text = '[LEGACY MESSAGE REDACTED]' WHERE id = :message_id"
-                        ),
-                        {
-                            "ciphertext": encrypt_secret(str(row["text"])),
-                            "message_id": row["id"],
-                        },
+            rows = (
+                connection.execute(
+                    text(
+                        "SELECT id, text FROM messages "
+                        "WHERE text IS NOT NULL AND text_ciphertext IS NULL "
+                        "AND text != '[LEGACY MESSAGE REDACTED]'"
                     )
+                )
+                .mappings()
+                .all()
+            )
+            for row in rows:
+                connection.execute(
+                    text(
+                        "UPDATE messages SET text_ciphertext = :ciphertext, "
+                        "text = '[LEGACY MESSAGE REDACTED]' WHERE id = :message_id"
+                    ),
+                    {
+                        "ciphertext": encrypt_secret(str(row["text"])),
+                        "message_id": row["id"],
+                    },
+                )
 
         _encrypt_legacy_json(connection, tables, "conversations", "id", "pending_action")
         _encrypt_legacy_json(connection, tables, "action_records", "id", "payload")
@@ -54,9 +64,11 @@ def initialize_database(bind=engine) -> None:
 def _encrypt_legacy_json(connection, tables: set[str], table: str, key: str, column: str) -> None:
     if table not in tables:
         return
-    rows = connection.execute(
-        text(f"SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL")
-    ).mappings().all()
+    rows = (
+        connection.execute(text(f"SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"))
+        .mappings()
+        .all()
+    )
     for row in rows:
         value = row[column]
         parsed = json.loads(value) if isinstance(value, str) else value
@@ -64,14 +76,16 @@ def _encrypt_legacy_json(connection, tables: set[str], table: str, key: str, col
             json.loads(decrypt_secret(parsed["__encrypted_json__"]))
             continue
         encrypted = json.dumps(
-            {"__encrypted_json__": encrypt_secret(
-                json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
-            )},
+            {
+                "__encrypted_json__": encrypt_secret(
+                    json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+                )
+            },
             ensure_ascii=False,
         )
         assignment = f"{column} = :encrypted"
         if connection.dialect.name == "postgresql":
-            assignment = f"{column} = CAST(:encrypted AS JSONB)"
+            assignment = f"{column} = CAST(:encrypted AS JSON)"
         connection.execute(
             text(f"UPDATE {table} SET {assignment} WHERE {key} = :row_key"),
             {"encrypted": encrypted, "row_key": row[key]},

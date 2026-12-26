@@ -4,14 +4,14 @@ from zoneinfo import ZoneInfo
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import sessionmaker
 
 from app import main, workflow
 from app.db import Base
 from app.models import ActionRecord, Conversation, Message
 from app.security import decrypt_sensitive_text
-from sqlalchemy import select, text as sql_text
 
 
 class FakeTmsClient:
@@ -143,20 +143,15 @@ def test_unserviceable_pincode_is_rejected_then_corrected_before_write(api_clien
         f"/api/eval/conversations/{conversation_id}/messages",
         json={"text": "Flat 1, Test Apartments, Test ATM ke paas, pincode 999999"},
     )
-    assert "confirm" in address.json()["messages"][0]["text"].lower()
-
-    rejected = api_client.post(
-        f"/api/eval/conversations/{conversation_id}/messages",
-        json={"text": "Yes, correct"},
-    )
-    assert "not serviceable" in rejected.json()["messages"][0]["text"].lower()
+    assert "service area" in address.json()["messages"][0]["text"].lower()
     assert FakeTmsClient.writes == []
 
     corrected = api_client.post(
         f"/api/eval/conversations/{conversation_id}/messages",
         json={"text": "Sorry, 411021"},
     )
-    assert "confirm" in corrected.json()["messages"][0]["text"].lower()
+    assert "411021" in corrected.json()["messages"][0]["text"]
+    assert FakeTmsClient.writes == []
 
     confirmed = api_client.post(
         f"/api/eval/conversations/{conversation_id}/messages",
@@ -277,10 +272,39 @@ def test_pii_is_encrypted_at_rest_and_masked_in_ops_view(api_client):
     )
     assert confirmed.status_code == 200
     with api_client.test_session() as db:
-        action = db.scalar(select(ActionRecord).where(ActionRecord.conversation_id == conversation_id))
+        action = db.scalar(
+            select(ActionRecord).where(ActionRecord.conversation_id == conversation_id)
+        )
         assert action.payload["pincode"] == "411001"
         stored_payload = db.execute(
             sql_text("SELECT payload FROM action_records WHERE id = :id"),
             {"id": action.id},
         ).scalar_one()
         assert "411001" not in str(stored_payload)
+
+
+def test_eval_cannot_replace_tenant_key(api_client):
+    route = "/api/eval/conversations"
+    shipment = {"awb": "TENANT-1", "tms_api_key": "original-key"}
+    first = api_client.post(route, json=shipment)
+    assert first.status_code == 200
+    conflict = api_client.post(route, json={**shipment, "tms_api_key": "another-key"})
+    assert conflict.status_code == 409
+    assert api_client.post(route, json=shipment).json() == first.json()
+
+
+def test_isolated_preview_and_private_scheduler(api_client, monkeypatch):
+    monkeypatch.setattr(main.settings, "scheduler_token", "private")
+    assert api_client.post("/internal/worker/tick").status_code == 404
+    preview = api_client.post("/api/preview")
+    assert preview.status_code == 200
+    assert preview.json()["events"] > 0
+    assert not FakeTmsClient.writes
+    with api_client.test_session() as db:
+        assert db.scalar(select(Conversation)) is None
+
+
+def test_invalid_eval_payload_never_echoes_key(api_client):
+    response = api_client.post("/api/eval/conversations", json={"tms_api_key": "secret-sentinel"})
+    assert response.status_code == 422
+    assert "secret-sentinel" not in response.text
