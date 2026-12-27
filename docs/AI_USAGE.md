@@ -68,6 +68,6 @@ Codex traced a clean GitHub Actions failure to the offline dialogue harness
 requiring the application's encryption key even though it runs against synthetic
 inputs and disposable SQLite. The harness now supplies a newly generated
 test-only Fernet key. No runtime configuration, customer data, or production
-credential behavior changed. The local release gate passed after the fix; the
-candidate should verify the resulting GitHub Actions run before treating CI as
-green.
+credential behavior changed. The local release gate and GitHub Actions run
+52115231493 passed after the fix. The candidate should review the diff and
+reproduce the offline command before certifying the change.

@@ -36,7 +36,7 @@ The first, third and fourth commands work without the private pack. The local re
 
 ## Remaining gates
 
-- Confirm the backend CI rerun after the offline-harness fix is pushed. PostgreSQL CI passed on the preceding published revision; local evidence includes a skip for the disposable PostgreSQL test.
+- GitHub backend and PostgreSQL CI passed for `d0f261e` in run 52115231493. Local evidence still includes a skip for the disposable PostgreSQL test.
 - Record the exact Git revision and Vercel deployment IDs for the handoff. A standalone CLI deployment does not automatically publish its source commit to GitHub.
 - Review old or unrelated TMS timeline evidence before trusting ambiguous-write verification outside the sandbox. Confirm status after cold starts and provider outages.
 - Measure real channel delivery, mature downstream outcomes, attributable RTO and costs on a comparable cohort. Simulator records and sandbox reschedules cannot supply those business outcomes.
@@ -67,5 +67,8 @@ and does not introduce a production fallback or use live customer data. The loca
 release gate then passed with 110 backend tests, one PostgreSQL-only skip, the
 260-case offline matrix with zero early writes, Ruff, mypy, API reference drift
 check, six frontend tests, TypeScript, ESLint, and production build. The GitHub
-Actions rerun for the pushed fix is pending; do not describe the public CI status
-as green until that run completes.
+Actions rerun passed for commit `d0f261e` (run 52115231493). On 27 December, the
+public guest page and frontend/backend readiness endpoints returned HTTP 200, and
+the deployed OpenAPI document contained both required evaluator routes. These
+checks do not identify a Vercel deployment ID or prove that this test-only commit
+is the deployed application revision.
