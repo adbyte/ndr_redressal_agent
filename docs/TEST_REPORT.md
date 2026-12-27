@@ -36,8 +36,6 @@ The first, third and fourth commands work without the private pack. The local re
 
 ## Remaining gates
 
-- GitHub backend and PostgreSQL CI passed for `d0f261e` in run 52115231493. Local evidence still includes a skip for the disposable PostgreSQL test.
-- Record the exact Git revision and Vercel deployment IDs for the handoff. A standalone CLI deployment does not automatically publish its source commit to GitHub.
 - Review old or unrelated TMS timeline evidence before trusting ambiguous-write verification outside the sandbox. Confirm status after cold starts and provider outages.
 - Measure real channel delivery, mature downstream outcomes, attributable RTO and costs on a comparable cohort. Simulator records and sandbox reschedules cannot supply those business outcomes.
 
@@ -56,6 +54,11 @@ The first, third and fourth commands work without the private pack. The local re
   checked against the supplied specification. The focused evaluator and operator
   suite passed 23 tests. The existing hosted sandbox write evidence predates this
   naming check.
+- GitHub reported successful Vercel frontend and backend checks on `c40dc92`.
+  The linked deployment details are [frontend](https://vercel.com/adbytes-projects/ndr-redressal-agent/8HFTJCt6oCafaok86vWVmYmhU4EW)
+  and [backend](https://vercel.com/adbytes-projects/backend/oSR3di5MV4DnbnR1e59RjeG4yED3).
+- Final HTTP probes returned 200 for the guest demo, frontend readiness and backend
+  readiness. The public OpenAPI document contains both exact evaluator routes.
 
 ## 27 December 2026 · Clean-checkout CI fix
 
