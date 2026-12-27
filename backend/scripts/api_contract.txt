@@ -75,7 +75,7 @@ Behavior:
 
 ### Send customer message
 
-`POST /api/eval/conversations/{conversation_id}/messages`
+`POST /api/eval/conversations/{id}/messages`
 
 Request: `{"text": "string"}` (1–4000 chars).
 
@@ -94,6 +94,14 @@ Behavior:
 - STOP returns a single opt-out confirmation and suppresses future replies; repeated
   messages after opt-out return `{"messages": []}`.
 - Unknown conversation → `404`; disabled flag → `404`; malformed/empty text → `422`.
+
+### Governed internal tools
+
+The exact tool labels are `get_shipment`, `check_pincode_serviceability`,
+`propose_reattempt`, `update_confirmed_address`, `convert_to_prepaid`,
+`request_rto_after_confirmation`, `record_opt_out`, and `request_human_handoff`.
+The workflow uses these for internal operations and audit events. They are not
+public endpoints. Model interpretation does not directly execute a tool or TMS write.
 
 ### Refusal, RTO, and human approval
 

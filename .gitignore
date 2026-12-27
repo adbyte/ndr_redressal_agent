@@ -16,3 +16,4 @@ frontend/out/
 frontend/tsconfig.tsbuildinfo
 .local-stack/
 .vercel/
+/.private-docs/

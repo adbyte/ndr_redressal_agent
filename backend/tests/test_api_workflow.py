@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import sessionmaker
 
-from app import main, workflow
+from app import dialogue, main, workflow
 from app.db import Base
 from app.models import ActionRecord, Conversation, Message
 from app.security import decrypt_sensitive_text
@@ -72,6 +72,24 @@ def api_client(monkeypatch, tmp_path):
     engine.dispose()
 
 
+def test_exact_evaluator_routes_and_tool_names():
+    paths = main.app.openapi()["paths"]
+    assert {path for path in paths if path.startswith("/api/eval/")} == {
+        "/api/eval/conversations",
+        "/api/eval/conversations/{id}/messages",
+    }
+    assert {tool.value for tool in dialogue.ToolName} == {
+        "get_shipment",
+        "check_pincode_serviceability",
+        "propose_reattempt",
+        "update_confirmed_address",
+        "convert_to_prepaid",
+        "request_rto_after_confirmation",
+        "record_opt_out",
+        "request_human_handoff",
+    }
+
+
 def test_eval_conversation_waits_for_confirmed_tms_write(api_client):
     started = api_client.post(
         "/api/eval/conversations",
@@ -79,7 +97,9 @@ def test_eval_conversation_waits_for_confirmed_tms_write(api_client):
     )
     assert started.status_code == 200
     payload = started.json()
+    assert set(payload) == {"conversation_id", "messages"}
     assert payload["messages"] and payload["conversation_id"]
+    assert all(set(message) == {"text"} for message in payload["messages"])
 
     tomorrow = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=1)
     while tomorrow.weekday() == 6:
@@ -89,6 +109,8 @@ def test_eval_conversation_waits_for_confirmed_tms_write(api_client):
         json={"text": f"{tomorrow.isoformat()} evening"},
     )
     assert first.status_code == 200
+    assert set(first.json()) == {"messages"}
+    assert all(set(message) == {"text"} for message in first.json()["messages"])
     assert "confirm" in first.json()["messages"][0]["text"].lower()
     assert FakeTmsClient.writes == []
 

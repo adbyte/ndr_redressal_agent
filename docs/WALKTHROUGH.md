@@ -1,57 +1,49 @@
-# Twenty-minute walkthrough rehearsal
+# Walkthrough rehearsal
 
-## Main demo
+Use the [public Guest Console](https://ndr-redressal-agent.vercel.app/demo) for the first minute. Have a separate signed-in operator tab and an authorized fresh sandbox shipment ready. Follow the [deployment checklist](DEPLOYMENT.md) first. Keep operator tokens, sandbox keys and conversation links out of the recording.
 
-Start with the [guest console](https://ndr-redressal-agent.vercel.app/demo) in a fresh browser. Inspect the simulated timeout from queue to conversation, ledger and timeline. Then switch to the protected operator console for a real sandbox case. See the [release and demo checklist](RELEASE_CHECKLIST.md) for the preflight.
+## Opening pitch
 
-Open **Demo Lab → Active sandbox chats**, choose the **Hindi incorrect address** case
-and click **Reply as customer**. Use **Fill missing demo chats** if the inbox is empty.
-Point out the agent's first message, already saved in the simulator. Type
-customer replies yourself, starting with a fictional address, landmark and PIN.
-Try an unserviceable PIN, correct it, and confirm the revised address. Open the
-shipment timeline and action ledger to show the verified write-back.
+> A failed delivery gives the operator three questions: what did the customer agree to, what did we send, and what did the courier system confirm? This pilot keeps those answers together. It handles four languages, requires confirmation before consequential changes, and routes uncertain outcomes to the desk.
 
-The work queue is the entry point for an existing failure imported through TMS
-sync. The evaluator has a separate entry point that loads an existing AWB with
-the evaluator's sandbox key. Both use the same chat and action workflow. The
-scripted scenario cards replay predefined customer turns for repeatable checks.
-The public timeout replay is a fixture. The customer channel in this pilot is
-the web chat. In Settings, show a fictional brand's opening tone, supported languages and action allowlist. Explain that the workflow checks the latest policy at execution and STOP applies to every brand.
+## 15–20 minute sequence
 
-| Minutes | Show | Explain |
+| Time | Show | What to say |
 |---|---|---|
-| 0–2 | discovery.md | 40 operators, 35% contact, 31% pilot RTO, ₹150–200 return cost |
-| 2–5 | Architecture diagram and FastAPI handlers | Why one workflow serves chat and evaluation |
-| 5–9 | Hindi address then Tamil slot | Reject invalid pincode, collect fields, confirm before writing |
-| 9–12 | Ledger and simulated timeout | Stable HMAC key, retry budget, timeline evidence and unknown state |
-| 12–15 | STOP and human takeover | Safety precedence, encrypted state and optional AI boundary |
-| 15–17 | Dashboard | Contact rate, time to resolve and cost assumptions |
-| 17–20 | Test report and actual diff | Sandbox issues, limitations and choices checked by the developer |
+| 0–2 | Guest Queue → Conversation → Ledger → Timeline | A simulated timeout produced an unknown action and human review. The guest saw the evidence without access to real records. |
+| 2–4 | [Architecture](../ARCHITECTURE.md), then protected Queue | One backend workflow handles simulator and evaluator turns. Sort oldest first and filter by age. Define age as elapsed time since the failed delivery attempt, with record creation as the fallback. |
+| 4–8 | Demo Lab → fresh authorized address case | Enter a fictional complete address with PIN `411001`, then change it to `411021`. These were rejected and accepted respectively in a prior sandbox check. Check that the correction produces a proposal, then confirm. Inspect the PIN and action evidence on the timeline. |
+| 8–11 | A separate fresh, authorized reattempt case | Choose a valid morning slot, ask for afternoon, then confirm that revised proposal. Match the requested date and slot to the independently observed TMS shipment projection. |
+| 11–14 | Conversations and Settings | Show operator takeover, one automatic reminder from the audit trail, and a fictional brand with a narrow language/action policy. Reset the fictional policy after the demonstration. Explain STOP precedence and the absence of SMS or WhatsApp delivery. |
+| 14–17 | Test evidence and analytics | Separate private gold replay, synthetic safety scenarios, live sandbox outcomes and downstream delivery measurement. Show what the cost model needs before INR per rescue is meaningful. |
+| 17–20 | Tradeoffs, questions and contribution | Describe the failed Vercel startup or the connection pool outage, the evidence used to diagnose it, and the smallest fix that restored service. Explain how you checked AI-assisted work. |
 
-## Wrong reschedule role-play
+Use one newly created authorized AWB per write scenario. Dates can be today or any of the following three days, excluding Sunday. A historical sandbox PIN result can change. If the sandbox fails during rehearsal, show the guest timeout and explain which live checks remain open. For the automatic reminder, use an existing redacted timeline entry, or prepare a fresh unanswered case before the walkthrough and allow its configured delay plus the next scheduler tick.
 
-“I’ll pause automation for this shipment, check the confirmed slot against the
-conversation and courier timeline, and have an operator verify the correction
-with the customer. I’ll check for a duplicate booking before making any further
-change. I’ll share the affected shipment count and resolution once verified.”
+### Additional behaviors to know
 
-Trace the event IDs, retries, timezone conversion, customer consent and payload.
-Reproduce the failure on a synthetic shipment, add a regression test and verify the
-courier timeline before resuming automation.
+- An order question returns matched item and merchant context when it is available. A price question uses verified amount information only. If the total is unavailable, the agent points the customer to the merchant's order confirmation and resumes the delivery discussion.
+- COD conversion requires explicit consent. Ambiguous refusal gets one clarification before a possible return proposal. STOP suppresses locally before attempting courier opt-out. Abuse and requests for unsupported discounts or refunds use controlled responses.
+- Native Hindi and Tamil replies, age filtering, and brand policies are different demonstrations. Keep at least one short example ready for each. Keep all personal addresses fictional.
 
-## First week
+## Questions to rehearse
 
-Track time to first contact, reply and handoff rates, confirmed actions, duplicate
-actions, opt-out violations, unknown writes, median resolution and total cost per
-verified rescue. Compare delivered re-attempts and RTO by brand and failure reason
-against a comparable cohort once final delivery events are available.
+**What if the agent reschedules the wrong slot?**
 
-## Three-line submission draft
+Pause the case, compare the confirmed proposal against the dispatched payload and TMS evidence, then check for a duplicate before any corrective action. Use human review if the evidence is incomplete. Reproduce the discrepancy on a synthetic case and add a regression.
 
-Dellivery NDR Rescue helps operators resolve failed deliveries in English, Hinglish, Hindi and Tamil through a WhatsApp-style web chat.
-FastAPI and Next.js combine customer confirmation, idempotent sandbox writes, timeline verification and human takeover.
-Next I would connect final delivery events to measure actual RTO reduction and cost per successful delivery.
+**What does Gemini control?**
 
-## 26 December 2026 · Conversation agent
+It can interpret an eligible redacted turn or propose entities and consent against a versioned proposal. Policy validates the current proposal, brand rules and safety constraints. The TMS adapter alone executes the authorized action. Address-like content stays off the hosted interpretation path.
 
-Use the sequence in AGENT_GUIDE.md. Show the third-turn ETA question preserving the afternoon slot, then confirm. Distinguish the local practice result from the TMS timeline of a fresh authorized sandbox demo. Explain why the local model benchmark did not become a mandatory runtime dependency.
+**What would you measure in week one?**
+
+Time to first outreach, reply and handoff rates, verified actions, duplicate or unconfirmed writes, post-STOP contact, and time to resolution. Track actual delivery and RTO after a sufficient follow-up window. Compare representative reason, language and brand cohorts before attributing a change to the pilot.
+
+**What did you leave out?**
+
+Production messaging and voice, individual operator roles, and full tenancy isolation. The deployed workload is a sandbox pilot. Robust attribution of a TMS event to a newer ambiguous write is a gap to close before scaling.
+
+**What is your next useful feature?**
+
+A brand policy preview could replay old and proposed policies on fictional cases before saving, showing which languages would hand off and which actions would be blocked. A reschedule evidence panel could compare customer consent, submitted payload and observed courier result. Both are proposed.

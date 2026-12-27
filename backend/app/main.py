@@ -6,9 +6,9 @@ import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -782,9 +782,9 @@ async def eval_start(body: EvalStartRequest, db: Session = Depends(get_db)) -> d
     }
 
 
-@app.post("/api/eval/conversations/{conversation_id}/messages")
+@app.post("/api/eval/conversations/{id}/messages")
 async def eval_message(
-    conversation_id: str,
+    conversation_id: Annotated[str, Path(alias="id")],
     body: CustomerMessageRequest,
     db: Session = Depends(get_db),
 ) -> dict[str, list[dict[str, str]]]:

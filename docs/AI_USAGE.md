@@ -43,7 +43,7 @@ data were used.
 
 ## 26 December 2026 · Demo Lab
 
-Codex simplified Demo Lab, moved scripted check descriptions into DEMO_LAB.md and extended the mock inbox test for active-only results, history retention and replacement chats.
+Codex simplified Demo Lab and extended the mock inbox test for active-only results, history retention and replacement chats. The public demo instructions now live in the walkthrough.
 
 ## Release review and brand policy editor
 
@@ -52,3 +52,12 @@ wrote the discovery and architecture handoff, and extended the existing brand
 policy engine with a protected editor and regression checks. It proposed a
 read-only reschedule evidence review and a synthetic policy preview as optional
 follow-ups. The release checks use synthetic cases and the private supplied corpus.
+
+## What to verify in the walkthrough
+
+Explain one design decision and one failure you investigated. Concrete evidence
+includes the model's mistaken acceptance of a slot revision, the policy gate
+that blocked it, and the hosted connection exhaustion fixed by switching the
+API to the transaction pooler. Pair each claim with a test, timeline or hosted
+check. Mention that the model is optional and the courier action path uses
+application policy and explicit customer consent.

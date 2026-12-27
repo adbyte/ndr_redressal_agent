@@ -921,7 +921,13 @@ async def _confirm_address(db: Session, conversation: Conversation) -> str:
             pending["pincode"] = None
             conversation.pending_action = pending
             conversation.phase = "collecting_address"
-            add_timeline(db, conversation.awb, "pincode.rejected", conversation_id=conversation.id)
+            add_timeline(
+                db,
+                conversation.awb,
+                "pincode.rejected",
+                conversation_id=conversation.id,
+                detail={"tool": dialogue.ToolName.CHECK_PINCODE_SERVICEABILITY},
+            )
             return _copy(lang, "invalid_pincode")
         if serviceable is None:
             _handoff_to_human(db, conversation, reason="pincode_verification_unavailable")
@@ -932,7 +938,11 @@ async def _confirm_address(db: Session, conversation: Conversation) -> str:
         }
         conversation.pending_action = pending
         add_timeline(
-            db, conversation.awb, "pincode.serviceability_verified", conversation_id=conversation.id
+            db,
+            conversation.awb,
+            "pincode.serviceability_verified",
+            conversation_id=conversation.id,
+            detail={"tool": dialogue.ToolName.CHECK_PINCODE_SERVICEABILITY},
         )
     conversation.phase = "confirming"
     return _copy(
@@ -982,6 +992,7 @@ def _local_opt_out(db: Session, conversation: Conversation, shipment: Shipment) 
             shipment.awb,
             "customer.opt_out.local_suppression",
             conversation_id=conversation.id,
+            detail={"tool": dialogue.ToolName.RECORD_OPT_OUT},
         )
 
 
@@ -1339,7 +1350,12 @@ async def _commit_action(
         shipment.awb,
         f"tms.{action}.completed",
         conversation_id=conversation.id,
-        detail={"action": action, "idempotency_key": idempotency_key, "timeline_verified": True},
+        detail={
+            "action": action,
+            "idempotency_key": idempotency_key,
+            "timeline_verified": True,
+            "verification_tool": dialogue.ToolName.GET_SHIPMENT,
+        },
     )
     db.commit()
     return _success_message(conversation.language, action, payload, response)
@@ -1367,7 +1383,11 @@ def _handoff_to_human(
         conversation.awb,
         "conversation.human_handoff",
         conversation_id=conversation.id,
-        detail={"reason": reason, **(detail or {})},
+        detail={
+            "reason": reason,
+            "tool": dialogue.ToolName.REQUEST_HUMAN_HANDOFF,
+            **(detail or {}),
+        },
     )
 
 

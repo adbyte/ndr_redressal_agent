@@ -1,139 +1,58 @@
-# Local MVP checks · 26 December 2026
+# Evaluation and release evidence
 
-- The maintainer gate passed with 92 backend tests, one PostgreSQL-only skip,
-  a Starlette deprecation warning, six frontend tests, Ruff, mypy, TypeScript,
-  ESLint, API drift check, offline gold replay and Next.js production build.
-- The deterministic gold test checks all 300 supplied cases. A separate
-  dialogue-v3 Gemini-enabled replay matched 300/300 final action categories
-  (94 English, 88 Hinglish, 69 Hindi and 49 Tamil). There were 93 accepted
-  model calls. The rest of the workflow ran locally. The test used a simulated
-  courier, in-memory database and fixed Monday. This was before the final v3.1
-  changes. It does not establish free-form accuracy or production rescue rates.
-- The v3.1 offline matrix passed 260 cases without early writes. The matrix
-  combines 200 revisions with 60 interruptions and checks structured outcomes.
-- The separate generated-customer test initially hit HTTP 429. Subsequent runs
-  exposed a timing question clearing the proposal and an approval that needed
-  another prompt. After fixes, the four-turn Hinglish run used Gemini for each
-  turn. The model labeled the revision as acceptance, but the server blocked
-  the write and updated the slot. The next question retained afternoon. Only
-  the final consent generated one simulated write. The scenario is stochastic.
-- Headless Chrome at 390 by 844 passed a three-turn isolated mock journey and
-  the running local Practice chat with four customer turns. The latter used
-  Saturday 26 December, an unavailable Sunday, Monday 28 December, a noon
-  correction and a confirmation button. Neither test wrote to a live shipment.
-- The installed Ollama qwen3:8b covered 13/13 expected synthetic substrings and
-  flagged neither of two clean messages in 59.95 seconds for six turns. This
-  smoke check measures substring recall only. It cannot certify privacy.
-- GET /v1/ndr returned 200. Two inbox preparations encountered repeated HTTP
-  500 responses from POST /v1/sandbox/ndr. Three active cases remained available
-  (Hindi address, Hinglish COD and Tamil future delivery). The two missing cases
-  are available as practice only until sandbox creation recovers. Public
-  deployment and the unattended worker were deferred.
+Each check answers a different question. Read the evidence by environment and use the [deployment checklist](DEPLOYMENT.md) to recheck the revision you plan to show.
 
-## Previous release evidence · 24 December 2026
+| Evidence | Observed result | What it supports |
+|---|---|---|
+| Local backend suite | 109 passed, one PostgreSQL-only skip. Ruff, mypy and API reference checks passed. | Workflow, API contracts, migration paths, permissions and guardrails in the local test environment. |
+| Local frontend gate | Six tests passed. ESLint, TypeScript and production build passed. | Component smoke coverage and a successful build. |
+| Public synthetic dialogue matrix | 260/260 cases passed with zero early writes. English, Hindi, Tamil and Hinglish were covered. | Proposal revisions, interruptions and confirmation safety in a controlled simulation. |
+| Private gold replay | 300/300 final action categories matched. 224/224 simulated TMS payloads matched, with 224 unique idempotency keys. | Reproducible performance on the supplied corpus. The corpus is available to developers and is not an independent hidden evaluation. |
+| Sandbox end-to-end | Both hosted evaluator routes handled a fresh confirmed reattempt. An independent TMS lookup matched the exact date and slot. Earlier sandbox runs covered address correction, prepaid, RTO, opt-out and the reminder flow. | Real sandbox requests and verified action outcomes. Downstream delivery requires separate evidence. |
+| PIN serviceability | The sandbox returned serviceable for `411021` and out of area for `411001`. `999999` first returned 503 and subsequently returned unserviceable. | Successful lookup and failure handling must be distinguished. No change is authorized after an ambiguous check. |
+| Hosted operator and guest | Public readiness and guest replay passed. Operator APIs reject missing credentials. Browser checks exercised guest navigation, queue age and oldest-first sorting, and saving and resetting a fictional brand policy. | Useful demo access and protected operator features on the hosted app. |
+| Automatic worker | The five-minute Cron job returned four successive HTTP 200 responses in the recorded check. The audit showed five scheduler-originated simulator reminders over the preceding day. | Hosted automation without a human nudge. Simulator recording does not prove external message delivery. |
 
-| Check | Result |
-|---|---|
-| Backend pytest | 76 passed, one PostgreSQL-only test skipped locally. Starlette TestClient deprecation warning. |
-| Frontend Vitest | Six tests passed. Limited coverage, no hosted browser acceptance. |
-| Build | Next.js 16.5.3 production build passed with an example HTTPS rewrite destination. ESLint and TypeScript passed. |
-| Python | Ruff and mypy passed. Local tests used isolated SQLite and deterministic mode. |
-| Fresh migration | All four Alembic revisions applied on isolated SQLite for live smoke. |
-| Offline evaluation | 300/300 outcomes, 183 simulated rescues, 91.04% language detection across 279 applicable examples. |
-| Live sandbox | Fresh Demo Lab and evaluator re-attempts verified. Hindi corrected address, Tamil future slot, prepaid, RTO and opt-out verified against the timeline. Reminder count one. Configured-secret response check passed. |
-| Skill | quick_validate.py passed. |
-| Cloud | Public frontend, API, scheduler and Supabase database pending provider access. |
+## What the safety harness checks
 
-## Interactive demo and Gemini follow-up
+The local tests check confirmation and revisions, opt-out persistence, post-reply reminder cancellation, exactly one reminder, invalid dates and PINs, unauthorized and duplicate writes, unsupported promises, encrypted storage, human takeover and ambiguous TMS outcomes. Unknown writes are reviewed without asserting success. The timeout replay is a fixture, so it does not test injecting a real lost response at the upstream sandbox.
 
-- Backend suite passed with 79 tests and one PostgreSQL-only test skipped.
-  Frontend lint, type checking, six tests, and the production build passed.
-- Live Gemini returned an evening slot and requested fresh confirmation for a
-  synthetic Hinglish correction. The mocked workflow also requires fresh
-  confirmation when the model incorrectly marks the correction confirmed.
-- Four interactive sandbox cases were saved to Supabase with agent opening
-  messages. The separate live smoke suite passed address correction, re-attempt,
-  prepaid, return, STOP and one-reminder checks on fresh sandbox shipments.
+The private harness uses a deterministic 180/60/60 split and a mocked courier. The aggregate [report](../data/eval_report.json) and [split manifest](../data/split_manifest.json) record provenance and class-level results. The earlier language-detection benchmark was 91.04% across eligible samples, with weaker Hinglish detection. The 300/300 result is for final action categories, which is a separate metric.
 
-The live tests used the local FastAPI TestClient and the actual hosted sandbox.
-The expanded smoke ran before the final optional brand controls. Rerun on the
-deployed revision before submission. The 300 samples are available during
-development. They provide no independent measure of hidden-case generalization.
-The zero model inference cost applies only to the deterministic run.
+The live-model experiments showed how a model can misread a slot revision as consent and how application policy blocked that early write. Model usage, provider quota and synthetic privacy checks are described in [AI usage](AI_USAGE.md). These examples do not measure real-world language accuracy or establish a statistical privacy guarantee.
 
 ## Reproduce
 
-The Supabase database in AWS eu-west-1 now has all four Alembic migrations
-applied through revision `3a7c1d9e4b52`. The local client connected through
-the session pooler over TLS. The PostgreSQL `anon` role had SELECT privileges
-on zero public tables when inspected. Vercel and scheduled jobs still need
-hosted verification.
+From `backend/` with the backend environment:
 
-Local HTTP smoke passed for FastAPI readiness against Supabase, operator
-authentication, the isolated replay, the Next.js landing page and the browser
-origin preflight. The six frontend tests also passed.
+```text
+python -m scripts.dialogue_eval --mode offline
+python -m scripts.evaluate_samples --data ../data/raw/challenge-pack/sample_conversations.jsonl
+python -m scripts.api_reference --check
+python -m scripts.check_deployment https://ndr-redressal-agent.vercel.app
+```
 
-Run the commands in README.md with no production credentials. For the explicitly
-authorized sandbox suite use a fresh migrated database, set INPROCESS_WORKERS=false
-and run `python -m scripts.smoke_live --confirm-live --all-scenarios` from backend.
-This creates real sandbox shipments. Do not publish the resulting identifiers.
+The first, third and fourth commands work without the private pack. The local release gate runs the private regression when the corpus is present. Run live sandbox smoke only with explicit authorization and fresh shipments.
 
-Record the release SHA, production URL, timestamp, cold and warm latency, scheduler
-HTTP status, takeover result and evaluator timeline verification here after deployment.
+## Remaining gates
 
-## 26 December 2026 · Order identification
+- Confirm the PostgreSQL CI check on the shipment-ready revision. Local evidence includes a skip for the disposable PostgreSQL test.
+- Record the exact Git revision and Vercel deployment IDs for the handoff. A standalone CLI deployment does not automatically publish its source commit to GitHub.
+- Review old or unrelated TMS timeline evidence before trusting ambiguous-write verification outside the sandbox. Confirm status after cold starts and provider outages.
+- Measure real channel delivery, mature downstream outcomes, attributable RTO and costs on a comparable cohort. Simulator records and sandbox reschedules cannot supply those business outcomes.
 
-The local release gate passed with 98 backend tests, one PostgreSQL-only skip, six frontend tests, offline gold evaluation, static checks and production build. New tests cover all four languages, multiple items, event mismatches and separating recognition from payment consent. Read-only sandbox checks confirmed items on the NDR feed and their absence from shipment detail.
+## Submission checklist verification
 
-## Demo Lab simplification · 26 December 2026
-
-The release gate passed with 98 backend tests, one PostgreSQL-only skip, six
-frontend tests, static checks, API reference verification and Next.js build.
-The mock refill test excludes resolved, handed-off, takeover and suppressed
-cases and verifies the old records survive. A subsequent mobile sidebar CSS fix
-was checked in Chrome at 320, 390 and 1280 pixels without page overflow. Three
-active cards were present and the default Hinglish practice chat opened. The
-fresh Hinglish sandbox attempt failed with 502 after upstream creation HTTP 500.
-
-## Release cleanup · 26 December 2026
-
-The backend suite passed 106 tests with the PostgreSQL integration test skipped
-and one existing Starlette TestClient deprecation warning. Ruff, mypy and API
-reference checks passed. The full release gate completed, including the offline
-evaluation, ESLint, TypeScript, six Vitest tests and the Next.js production build.
-The Windows shell sandbox
-blocked asyncio loopback, so the backend gate was rerun with loopback available,
-using isolated SQLite and mocked TMS. Vercel reported that the CLI is logged out.
-Hosted API, new sandbox creation, scheduler and PostgreSQL checks remain open.
-
-## Hosted pilot deployment · 26 December 2026
-
-- Public frontend: https://ndr-redressal-agent.vercel.app/
-- Public API: https://backend-jet-three-49.vercel.app/
-- Backend deployment: `dpl_5hhmMdSGbZFukRdHnSe4QRH7s9nH`.
-- Direct and proxied readiness, protected operator access, public preview and the
-  public deployment probe passed. The operator config reported sandbox mode,
-  evaluator enabled and Gemini configured. This check did not measure model quality.
-- Both evaluator routes and the confirmed TMS reattempt passed for one fresh demo
-  shipment. A separate sandbox shipment lookup matched the requested date and slot.
-- A signed request from Supabase pg_net completed with HTTP 200 and fetched 50
-  NDRs. The recurring worker was then enabled at five-minute intervals. Its first
-  two automatic runs, at 16:25 and 16:30 UTC, returned HTTP 200 with worker status `ok`.
-- The local release gate passed after the changes, including 107 backend tests,
-  one PostgreSQL-only skip, six frontend tests, static checks, offline evaluation,
-  API reference verification and the production frontend build.
-
-## Release and G2 verification · 27 December 2026
-
-- Local gate passed: 108 backend tests, one PostgreSQL-only skip, six frontend
-  tests, static checks, API reference, and production build. The private
-  300-case outcome regression passed. The independent public dialogue matrix
-  passed 260 cases with zero early writes.
-- Hosted backend `dpl_yCyADiNXGw7FLebaGda4LtX89vcg` and frontend
-  `dpl_BTDy8LaxtbEoRoBzTxKJLu6uxXPr` were deployed directly from the working tree.
-- Authenticated Chrome saved and read back a warm, English-only, no-action policy
-  for a unique fictional brand, then reset it. The unauthenticated policy route
-  returned 401. Readiness and the public simulated case passed. No live TMS write
-  was made for the policy check.
-- Hosted TMS reported healthy. The latest two inspected five-minute Cron runs at
-  09:25 and 09:30 UTC returned HTTP 200 and worker status `ok`.
+- GitHub reported the repository public and created on 21 December 2026 at
+  12:28:30 UTC, after the stated brief unlock. The public remote had one branch
+  and no tags at verification time.
+- A credential-pattern scan of the reachable Git objects and current tracked or
+  pending source found no matches. It also compared seven configured secret
+  values or derived credential components locally. This is a scan result, not
+  an assurance about unknown credential formats or unreachable objects.
+- Fresh incognito Chrome opened the public demo from the homepage without an
+  operator token. Public readiness passed and the operator API returned 401.
+- The exact evaluator paths, response keys and eight internal tool names were
+  checked against the supplied specification. The focused evaluator and operator
+  suite passed 23 tests. The existing hosted sandbox write evidence predates this
+  naming check.

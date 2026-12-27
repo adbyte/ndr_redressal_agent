@@ -36,4 +36,4 @@ Report these by reason and language where there is enough volume. A confirmed re
 
 Start with synthetic workflows, then a fresh authorized sandbox shipment, then a small operator-supervised cohort with real channel delivery and verified outcomes. If the TMS is slow or the result is ambiguous, use the action ledger to review the confirmed request and recorded evidence before any retry. A single bad reschedule can double-book a courier, so the workflow records intent before sending and reconciles against the TMS.
 
-The [test report](TEST_REPORT.md) separates the supplied 300-case benchmark, synthetic dialogue harness, verified sandbox actions and public deployment checks. The [release checklist](RELEASE_CHECKLIST.md) records gaps before the walkthrough.
+The [test report](TEST_REPORT.md) separates the supplied 300-case benchmark, synthetic dialogue harness, verified sandbox actions and public deployment checks. The [deployment checklist](DEPLOYMENT.md) and [walkthrough](WALKTHROUGH.md) cover release gates and rehearsal.

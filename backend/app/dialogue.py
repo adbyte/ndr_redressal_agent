@@ -1,6 +1,7 @@
 """Minimal, structured conversation history. No raw previous turns reach providers."""
 
 import re
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import select
@@ -106,12 +107,23 @@ def compose(lang: str, decision: IntentInterpretation, reply: str) -> str:
     return ACK.get(lang, ACK["en"])[("thanks", "understood", "apology").index(key)] + " " + reply
 
 
-# Allowed writes and exactly which server-owned parameters each tool consumes.
+class ToolName(StrEnum):
+    GET_SHIPMENT = "get_shipment"
+    CHECK_PINCODE_SERVICEABILITY = "check_pincode_serviceability"
+    PROPOSE_REATTEMPT = "propose_reattempt"
+    UPDATE_CONFIRMED_ADDRESS = "update_confirmed_address"
+    CONVERT_TO_PREPAID = "convert_to_prepaid"
+    REQUEST_RTO_AFTER_CONFIRMATION = "request_rto_after_confirmation"
+    RECORD_OPT_OUT = "record_opt_out"
+    REQUEST_HUMAN_HANDOFF = "request_human_handoff"
+
+
+# Server-owned tool labels and allowed parameters. TMS action IDs stay separate.
 WRITE_TOOLS = {
-    "reattempt": ("execute_reattempt", {"date", "slot", "note"}),
-    "address_update": ("execute_address_update", {"line1", "landmark", "city", "pincode"}),
-    "prepaid": ("convert_to_prepaid", {"mode"}),
-    "rto": ("request_rto", {"reason"}),
+    "reattempt": (ToolName.PROPOSE_REATTEMPT, {"date", "slot", "note"}),
+    "address_update": (ToolName.UPDATE_CONFIRMED_ADDRESS, {"line1", "landmark", "city", "pincode"}),
+    "prepaid": (ToolName.CONVERT_TO_PREPAID, {"mode"}),
+    "rto": (ToolName.REQUEST_RTO_AFTER_CONFIRMATION, {"reason"}),
 }
 
 

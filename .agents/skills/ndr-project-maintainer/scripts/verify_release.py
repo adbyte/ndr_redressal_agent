@@ -8,9 +8,9 @@ root = Path(__file__).resolve().parents[4]
 env = dict(os.environ, DATABASE_URL="sqlite://", TMS_API_KEY="",
            INPROCESS_WORKERS="false", LLM_PROVIDER="deterministic",
            GEMINI_API_KEY="", NEXT_TELEMETRY_DISABLED="1")
-for name in ("PROJECT_CONTEXT", "API_REFERENCE", "DEVELOPMENT_LOG", "AUDIT_REPORT",
-             "AI_USAGE", "DEPLOYMENT", "WALKTHROUGH"):
-    if not (root / "docs" / f"{name}.md").is_file():
+for name in ("README.md", "ARCHITECTURE.md", "docs/discovery.md", "docs/API_REFERENCE.md",
+             "docs/AI_USAGE.md", "docs/DEPLOYMENT.md", "docs/TEST_REPORT.md", "docs/WALKTHROUGH.md"):
+    if not (root / name).is_file():
         raise SystemExit(f"Missing {name}")
 checks = ["scripts.api_reference --check", "ruff check .", "ruff format --check .",
           "mypy app scripts", "pytest -q", "scripts.dialogue_eval --mode offline"]
