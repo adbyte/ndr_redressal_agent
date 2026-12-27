@@ -61,3 +61,13 @@ that blocked it, and the hosted connection exhaustion fixed by switching the
 API to the transaction pooler. Pair each claim with a test, timeline or hosted
 check. Mention that the model is optional and the courier action path uses
 application policy and explicit customer consent.
+
+## 27 December 2026 · CI reproducibility
+
+Codex traced a clean GitHub Actions failure to the offline dialogue harness
+requiring the application's encryption key even though it runs against synthetic
+inputs and disposable SQLite. The harness now supplies a newly generated
+test-only Fernet key. No runtime configuration, customer data, or production
+credential behavior changed. The local release gate passed after the fix; the
+candidate should verify the resulting GitHub Actions run before treating CI as
+green.

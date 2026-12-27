@@ -7,6 +7,7 @@ from collections import Counter
 from itertools import product
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
@@ -91,6 +92,7 @@ async def run(mode: str, limit: int, rate: float):
     with (
         patch.object(workflow, "TmsClient", Fake),
         patch.object(workflow, "datetime", _FrozenDateTime),
+        patch.object(workflow.settings, "app_encryption_key", Fernet.generate_key().decode()),
         patch.object(
             workflow.settings, "llm_provider", "deterministic" if mode == "offline" else "gemini"
         ),

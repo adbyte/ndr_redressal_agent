@@ -4,7 +4,7 @@ Each check answers a different question. Read the evidence by environment and us
 
 | Evidence | Observed result | What it supports |
 |---|---|---|
-| Local backend suite | 109 passed, one PostgreSQL-only skip. Ruff, mypy and API reference checks passed. | Workflow, API contracts, migration paths, permissions and guardrails in the local test environment. |
+| Local backend suite | 110 passed, one PostgreSQL-only skip. Ruff, mypy and API reference checks passed. | Workflow, API contracts, migration paths, permissions and guardrails in the local test environment. |
 | Local frontend gate | Six tests passed. ESLint, TypeScript and production build passed. | Component smoke coverage and a successful build. |
 | Public synthetic dialogue matrix | 260/260 cases passed with zero early writes. English, Hindi, Tamil and Hinglish were covered. | Proposal revisions, interruptions and confirmation safety in a controlled simulation. |
 | Private gold replay | 300/300 final action categories matched. 224/224 simulated TMS payloads matched, with 224 unique idempotency keys. | Reproducible performance on the supplied corpus. The corpus is available to developers and is not an independent hidden evaluation. |
@@ -36,7 +36,7 @@ The first, third and fourth commands work without the private pack. The local re
 
 ## Remaining gates
 
-- Confirm the PostgreSQL CI check on the shipment-ready revision. Local evidence includes a skip for the disposable PostgreSQL test.
+- Confirm the backend CI rerun after the offline-harness fix is pushed. PostgreSQL CI passed on the preceding published revision; local evidence includes a skip for the disposable PostgreSQL test.
 - Record the exact Git revision and Vercel deployment IDs for the handoff. A standalone CLI deployment does not automatically publish its source commit to GitHub.
 - Review old or unrelated TMS timeline evidence before trusting ambiguous-write verification outside the sandbox. Confirm status after cold starts and provider outages.
 - Measure real channel delivery, mature downstream outcomes, attributable RTO and costs on a comparable cohort. Simulator records and sandbox reschedules cannot supply those business outcomes.
@@ -56,3 +56,16 @@ The first, third and fourth commands work without the private pack. The local re
   checked against the supplied specification. The focused evaluator and operator
   suite passed 23 tests. The existing hosted sandbox write evidence predates this
   naming check.
+
+## 27 December 2026 · Clean-checkout CI fix
+
+The public backend CI run at `b6c5290` failed only in the synthetic offline
+dialogue evaluation: the harness created a conversation without configuring the
+encryption key required by the normal application boundary. The harness now
+generates a disposable Fernet key for its isolated SQLite run; this is test-only
+and does not introduce a production fallback or use live customer data. The local
+release gate then passed with 110 backend tests, one PostgreSQL-only skip, the
+260-case offline matrix with zero early writes, Ruff, mypy, API reference drift
+check, six frontend tests, TypeScript, ESLint, and production build. The GitHub
+Actions rerun for the pushed fix is pending; do not describe the public CI status
+as green until that run completes.
