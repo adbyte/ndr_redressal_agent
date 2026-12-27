@@ -2,7 +2,9 @@ import json
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.security import decrypt_secret, encrypt_secret
@@ -12,8 +14,18 @@ class Base(DeclarativeBase):
     pass
 
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
+database_url = make_url(settings.database_url)
+if database_url.drivername == "postgresql+psycopg" and database_url.port == 6543:
+    # The transaction pooler owns connection reuse. Releasing clients promptly keeps
+    # idle function instances from consuming Supavisor slots or prepared statements.
+    engine = create_engine(
+        database_url,
+        poolclass=NullPool,
+        connect_args={"prepare_threshold": None, "connect_timeout": 8},
+    )
+else:
+    connect_args = {"check_same_thread": False} if database_url.drivername == "sqlite" else {}
+    engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 

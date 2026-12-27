@@ -1,9 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { apiRequest } from "@/lib/api";
+import Link from "next/link";
+import { ApiRequestError, apiRequest } from "@/lib/api";
 import type { OpsConfig } from "@/lib/types";
-import PublicPreview from "@/components/public-preview";
 import AnalyticsView from "@/components/analytics-view";
 import ConversationsView from "@/components/conversations-view";
 import DemoView from "@/components/demo-view";
@@ -106,6 +106,7 @@ export default function OpsPage() {
   const [authError, setAuthError] = useState("");
   const [booting, setBooting] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
+  const [operatorSignIn, setOperatorSignIn] = useState(false);
   const [activeView, setActiveView] = useState<ViewId>("overview");
   const [queueNeedsHuman, setQueueNeedsHuman] = useState(false);
   const [focusConversation, setFocusConversation] = useState<string | null>(null);
@@ -122,9 +123,15 @@ export default function OpsPage() {
         setTokenInput(saved);
         setToken(saved);
       })
-      .catch(() => {
-        window.sessionStorage.removeItem("ops-token");
-        setAuthError("Your saved session token was rejected. Enter a valid ops token.");
+      .catch((error: unknown) => {
+        setOperatorSignIn(true);
+        if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
+          window.sessionStorage.removeItem("ops-token");
+          setAuthError("Your saved token was rejected. Enter your current operator token.");
+          return;
+        }
+        setTokenInput(saved);
+        setAuthError("The operator service is temporarily unavailable. Your session is saved. Try again.");
       })
       .finally(() => setBooting(false));
   }, []);
@@ -160,6 +167,7 @@ export default function OpsPage() {
     window.sessionStorage.removeItem("ops-token");
     setToken("");
     setTokenInput("");
+    setOperatorSignIn(false);
     setFocusConversation(null);
     setLedgerAwb(null);
   }
@@ -199,16 +207,15 @@ export default function OpsPage() {
   if (!token) {
     return (
       <main className="login-shell">
-        <div className="login-layout">
-          <section className="login-card">
-            <div className="brand-mark">D</div>
-            <p className="eyebrow">DELLIVERY · LAST-MILE OPERATIONS</p>
-            <h1>NDR recovery control center</h1>
-            <p className="muted">
-              Inspect NDR exceptions, human-supervised customer conversations, verified TMS write-backs and cost
-              reporting. The ops token stays in this browser session only and is never logged.
-            </p>
-            <form onSubmit={connect}>
+        <section className="login-card small-card">
+          <div className="brand-mark">D</div>
+          <p className="eyebrow">DELLIVERY · LAST-MILE OPERATIONS</p>
+          <h1>NDR recovery control center</h1>
+          <p className="muted">Try a failed-delivery recovery scenario. No sign-in required.</p>
+          <p><Link className="primary full" href="/demo">Run public demo</Link></p>
+          <details open={operatorSignIn} onToggle={(event) => setOperatorSignIn(event.currentTarget.open)}>
+            <summary>Operator sign-in</summary>
+            <form onSubmit={connect} style={{ marginTop: 12 }}>
               <label htmlFor="ops-token">Ops access token</label>
               <input
                 id="ops-token"
@@ -222,24 +229,9 @@ export default function OpsPage() {
                 {authBusy ? "Verifying…" : "Open console"}
               </button>
             </form>
-            <PublicPreview />
             {authError && <p className="error" role="alert">{authError}</p>}
-            <p className="login-footnote">
-              Evaluator keys are never shown in this console. TMS writes require explicit customer confirmation.
-            </p>
-          </section>
-          <aside className="login-aside">
-            <p className="eyebrow">PILOT GUARDRAILS</p>
-            <h2>Human-supervised recovery, not blind automation.</h2>
-            <ul>
-              <li>STOP opt-outs are honored before any TMS write and permanently suppress the customer.</li>
-              <li>At most one reminder per conversation; any customer reply cancels it.</li>
-              <li>No refunds, discounts or free-delivery promises.</li>
-              <li>Writes are verified against the TMS timeline; ambiguous outcomes become human review.</li>
-              <li>Simulator traffic is labelled separately from live provider messaging.</li>
-            </ul>
-          </aside>
-        </div>
+          </details>
+        </section>
       </main>
     );
   }

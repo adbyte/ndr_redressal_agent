@@ -25,7 +25,7 @@ from app.models import ActionRecord, Conversation, Message, utcnow
 from app.security import mask_sensitive_text
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATA = ROOT / "1797841775583-dellivery_pack_v1.1" / "sample_conversations.jsonl"
+DEFAULT_DATA = ROOT / "data" / "raw" / "challenge-pack" / "sample_conversations.jsonl"
 
 # A fixed Monday in IST keeps date/slot evaluation reproducible regardless of
 # the weekday on which the suite runs. Production workflows still use the real

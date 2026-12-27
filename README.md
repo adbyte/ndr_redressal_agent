@@ -134,7 +134,7 @@ See [`.env.example`](.env.example) for the full annotated list. Key settings:
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_TIMEOUT_SECONDS` | Optional local Ollama endpoint/model/timeout. Model must be set to enable the local provider. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `GEMINI_TIMEOUT_SECONDS` | Optional hosted Gemini provider. Never sent raw addresses/address-like text, secrets, or unredacted PII. |
 | `LLM_MIN_CONFIDENCE`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_CLARIFICATION_ATTEMPTS` | Strict schema confidence floor (advisory only), model output cap and unresolved-turn threshold before human handoff (default 2). |
-| `NEXT_PUBLIC_API_BASE_URL` | Frontend build/runtime API base (default `http://localhost:8000`). |
+| `API_ORIGIN` | Next.js backend rewrite target. Local dev defaults to `http://127.0.0.1:8000`. Set the FastAPI HTTPS origin on Vercel. |
 
 `APP_SECRET` from the spec template is superseded by the typed `APP_ENCRYPTION_KEY` key material used by the backend; no separate `APP_SECRET` is read.
 
@@ -201,7 +201,7 @@ Customer turns run synchronously through the real state machine; a confirmed TMS
 
 ## Evaluation results
 
-Regenerate with `make eval` (or the PowerShell equivalent). Latest offline run on the supplied 300-conversation dataset:
+Regenerate with `make eval` (or the PowerShell equivalent) after placing the supplied corpus in `data/raw/challenge-pack/`. Public clones can run `python -m scripts.dialogue_eval --mode offline` from `backend/` without those files. Report from the supplied 300-conversation dataset:
 
 - **Overall action decision:** 300/300 correct (accuracy 1.0, macro F1 1.0); **183 simulated recovery decisions** of 300. The live dashboard requires downstream delivery evidence.
 - **Stratified splits:** dev 180 / validation 60 / locked holdout 60, each 100% on this benchmark (deterministic split in `data/split_manifest.json` with dataset version/hash).
@@ -256,7 +256,7 @@ See [Deployment](docs/DEPLOYMENT.md) for Vercel and Supabase setup.
 
 ## Data and credential handling
 
-`.env.local`, `data/raw/`, local databases, Python caches and frontend build output are gitignored. Do not commit raw TMS responses or customer data. Historical local messages are encrypted during upgrade and shown redacted in operator views. The challenge pack under `1797841775583-dellivery_pack_v1.1/` is the supplied local fixture. Preserve `APP_ENCRYPTION_KEY`; losing or rotating it without data migration makes encrypted conversation/action data unreadable.
+`.env.local`, `data/raw/`, local databases, Python caches and frontend build output are gitignored. Keep the supplied challenge pack at `data/raw/challenge-pack/`, including `sample_conversations.jsonl` for the private 300-case benchmark. Public CI uses the synthetic `python -m scripts.dialogue_eval --mode offline` harness. Keep raw TMS responses and customer records private. Preserve `APP_ENCRYPTION_KEY` so the app can decrypt existing conversation and action data.
 
 ## Known limitations
 

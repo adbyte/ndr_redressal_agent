@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import type { OpsConfig, TmsHealth } from "@/lib/types";
+import BrandPolicies from "@/components/brand-policies";
 import {
   DetailList,
   ErrorBlock,
@@ -91,6 +92,8 @@ export default function SettingsView({ token }: { token: string }) {
           </button>
         </div>
       </div>
+
+      <BrandPolicies token={token} brands={config?.brands ?? []} />
 
       {!health ? (
         <div className="empty-state">Integration health is unavailable.</div>

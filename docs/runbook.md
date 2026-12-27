@@ -29,7 +29,7 @@ Never paste real secrets into chat, tickets or commits.
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_BASE_URL`, `GEMINI_TIMEOUT_SECONDS` | Optional | Hosted Gemini endpoint/key/model/timeout. Address-like text is never sent. Keep deterministic unless provider privacy terms are approved. |
 | `LLM_MIN_CONFIDENCE`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_CLARIFICATION_ATTEMPTS` | Optional | Advisory confidence floor, output token cap and repeated-unresolved handoff threshold (defaults 0.75, 512, 2). |
 | `AI_COST_PER_CONVERSATION_INR`, `MESSAGING_COST_PER_MESSAGE_INR`, `HOSTING_COST_PER_MONTH_INR`, `TMS_COST_PER_REQUEST_INR`, `HUMAN_REVIEW_COST_PER_CONVERSATION_INR`, `RETRY_COST_PER_ACTION_INR`, `COST_REVIEW_BENCHMARK_INR` | Optional | Configured rates for estimated cost reporting. Missing rates show as unavailable/not configured. |
-| `NEXT_PUBLIC_API_BASE_URL` | Frontend | Backend base URL used by the browser (`http://localhost:8000` locally). |
+| `API_ORIGIN` | Frontend | Server rewrite target. Local Next.js dev defaults to `http://127.0.0.1:8000`. |
 
 Generate a Fernet key once and store it safely:
 
@@ -238,7 +238,7 @@ Run only with explicit approval and a fresh sandbox AWB:
   plus worker process sharing DB/config) + managed PostgreSQL. Do not run polling,
   reminder and reconciliation loops as ordinary Vercel serverless functions.
 - Build frontend with `npm run build`; serve with `npm start` or platform integration.
-  Set `NEXT_PUBLIC_API_BASE_URL` to the deployed API URL and `FRONTEND_ORIGIN` on the
+  Set `API_ORIGIN` to the deployed API URL and `FRONTEND_ORIGIN` on the
   backend to the deployed frontend origin.
 - If the hosting platform sleeps or has cold starts, document latency and consider a
   platform with always-on worker support; avoid sleep for evaluator responsiveness.

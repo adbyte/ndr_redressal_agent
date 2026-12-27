@@ -56,7 +56,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Offline evaluation smoke check
-        run: python -m scripts.evaluate_samples --output /tmp/ci_eval_report.json
+        run: python -m scripts.dialogue_eval --mode offline
 
       - name: Check endpoint documentation
         run: python -m scripts.api_reference --check

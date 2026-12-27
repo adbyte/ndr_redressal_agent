@@ -6,17 +6,18 @@ import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from app import analytics, demo, llm, metrics, practice, workflow
-from app.config import settings
+from app import analytics, brand_policy, demo, llm, metrics, practice, workflow
+from app.config import BrandPolicy, BrandPolicyUpdate, settings
 from app.db import get_db
 from app.integration_state import record_tms_failure, record_tms_success, tms_health
 from app.models import (
@@ -511,10 +512,20 @@ def _list_shipments_impl(
     search: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    min_age_minutes: int | None = None,
+    sort: Literal["recent", "oldest"] = "recent",
     page: int = 1,
     per_page: int = 50,
 ) -> dict[str, Any]:
     filters: list[Any] = []
+    age_reference = func.coalesce(Shipment.attempted_at, Shipment.created_at)
+    if min_age_minutes is not None:
+        filters.append(age_reference <= utcnow() - timedelta(minutes=min_age_minutes))
+    ordering = (
+        (age_reference.asc(), Shipment.awb.asc())
+        if sort == "oldest"
+        else (Shipment.updated_at.desc(), Shipment.created_at.desc(), Shipment.awb.asc())
+    )
     if status_filter:
         filters.append(Shipment.status == status_filter)
     if reason:
@@ -562,7 +573,7 @@ def _list_shipments_impl(
             select(Shipment)
             .options(selectinload(Shipment.conversations))
             .where(*filters)
-            .order_by(Shipment.updated_at.desc(), Shipment.created_at.desc())
+            .order_by(*ordering)
             .offset((page - 1) * per_page)
             .limit(per_page)
         )
@@ -652,11 +663,27 @@ async def preview() -> dict[str, Any]:
         Base.metadata.create_all(engine)
         with Session(engine, expire_on_commit=False) as session:
             result = await demo.run_scenario(session, "ambiguous_timeout", None, None)
+            action = result["actions"][0]
             return {
                 "opening": result["initial_message"],
                 "reply": result["steps"][-1]["assistant_messages"][0],
-                "status": result["actions"][0]["status"],
+                "status": action["status"],
                 "events": len(result["timeline"]),
+                "case": {
+                    "shipment": result["shipment"],
+                    "conversation_status": result["final_state"]["status"],
+                    "messages": [
+                        {"role": message["role"], "text": message["text"]}
+                        for message in result["messages"]
+                    ],
+                    "action": {
+                        "type": action["action_type"],
+                        "status": action["status"],
+                        "date": action["payload"].get("date"),
+                        "slot": action["payload"].get("slot"),
+                    },
+                    "timeline": [event["event_type"] for event in result["timeline"]],
+                },
             }
     finally:
         engine.dispose()
@@ -888,6 +915,8 @@ def list_shipments(
     search: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    min_age_minutes: int | None = Query(default=None, ge=1, le=525600),
+    sort: Literal["recent", "oldest"] = "recent",
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -904,6 +933,8 @@ def list_shipments(
         search=search,
         date_from=date_from,
         date_to=date_to,
+        min_age_minutes=min_age_minutes,
+        sort=sort,
         page=page,
         per_page=per_page,
     )
@@ -1154,7 +1185,12 @@ def release_conversation(
     conversation.status = "active"
     conversation.clarification_attempts = 0
     conversation.shipment.assigned_operator = None
-    if conversation.reminder_count == 0:
+    replied = db.scalar(
+        select(Message.id)
+        .where(Message.conversation_id == conversation_id, Message.role == "customer")
+        .limit(1)
+    )
+    if conversation.reminder_count == 0 and replied is None:
         conversation.next_reminder_at = utcnow() + timedelta(
             seconds=max(settings.reminder_delay_seconds, 60)
         )
@@ -1177,6 +1213,20 @@ def release_conversation(
         "conversation_id": conversation.id,
         "human_takeover": False,
     }
+
+
+@app.post(
+    "/api/ops/conversations/{conversation_id}/reminder", dependencies=[Depends(require_ops_token)]
+)
+def send_due_reminder(conversation_id: str, db: Session = Depends(get_db)) -> dict[str, str]:
+    if db.get(Conversation, conversation_id) is None:
+        raise HTTPException(404, "Conversation not found")
+    if not workflow.mark_reminders(db, conversation_id=conversation_id, source="operator"):
+        raise HTTPException(
+            409, "This conversation has no eligible reminder due. Refresh to check its state."
+        )
+    metrics.increment("reminder_sent_total")
+    return {"status": "recorded", "channel": "simulator"}
 
 
 @app.post(
@@ -1386,6 +1436,45 @@ def ops_config(db: Session = Depends(get_db)) -> dict[str, Any]:
         "environment": settings.app_env,
         "llm": llm.configuration_status(),
     }
+
+
+@app.get("/api/ops/brand-policies", dependencies=[Depends(require_ops_token)])
+def get_brand_policies(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {
+        "defaults": BrandPolicy().model_dump(mode="json"),
+        "overrides": brand_policy.list_overrides(db),
+    }
+
+
+def _brand_policy_name(brand: str) -> str:
+    if not brand.strip() or brand != brand.strip() or not brand.isprintable():
+        raise HTTPException(
+            422, "Enter the exact brand name without leading or trailing whitespace"
+        )
+    return brand
+
+
+@app.put("/api/ops/brand-policies", dependencies=[Depends(require_ops_token)])
+def put_brand_policy(
+    body: BrandPolicyUpdate,
+    brand: str = Query(min_length=1, max_length=200),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    brand = _brand_policy_name(brand)
+    try:
+        brand_policy.save(db, brand, body)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Policy changed concurrently. Refresh and try again.") from exc
+    return get_brand_policies(db)
+
+
+@app.delete("/api/ops/brand-policies", dependencies=[Depends(require_ops_token)])
+def delete_brand_policy(
+    brand: str = Query(min_length=1, max_length=200), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    brand_policy.reset(db, _brand_policy_name(brand))
+    return get_brand_policies(db)
 
 
 def _tms_integration_health(db: Session) -> dict[str, Any]:

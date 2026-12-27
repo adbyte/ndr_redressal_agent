@@ -122,3 +122,18 @@ Hosted API, new sandbox creation, scheduler and PostgreSQL checks remain open.
 - The local release gate passed after the changes, including 107 backend tests,
   one PostgreSQL-only skip, six frontend tests, static checks, offline evaluation,
   API reference verification and the production frontend build.
+
+## Release and G2 verification · 27 December 2026
+
+- Local gate passed: 108 backend tests, one PostgreSQL-only skip, six frontend
+  tests, static checks, API reference, and production build. The private
+  300-case outcome regression passed. The independent public dialogue matrix
+  passed 260 cases with zero early writes.
+- Hosted backend `dpl_yCyADiNXGw7FLebaGda4LtX89vcg` and frontend
+  `dpl_BTDy8LaxtbEoRoBzTxKJLu6uxXPr` were deployed directly from the working tree.
+- Authenticated Chrome saved and read back a warm, English-only, no-action policy
+  for a unique fictional brand, then reset it. The unauthenticated policy route
+  returned 401. Readiness and the public simulated case passed. No live TMS write
+  was made for the policy check.
+- Hosted TMS reported healthy. The latest two inspected five-minute Cron runs at
+  09:25 and 09:30 UTC returned HTTP 200 and worker status `ok`.

@@ -298,7 +298,20 @@ def test_isolated_preview_and_private_scheduler(api_client, monkeypatch):
     assert api_client.post("/internal/worker/tick").status_code == 404
     preview = api_client.post("/api/preview")
     assert preview.status_code == 200
-    assert preview.json()["events"] > 0
+    payload = preview.json()
+    case = payload["case"]
+    assert case["shipment"]["awb"].startswith("DEMO-SIM-")
+    assert case["conversation_status"] == "needs_human"
+    assert case["action"]["status"] == "unknown"
+    assert case["action"]["slot"] == "morning"
+    assert [message["role"] for message in case["messages"]] == [
+        "assistant",
+        "customer",
+        "assistant",
+    ]
+    assert payload["events"] == len(case["timeline"])
+    assert "fixture-simulated-key" not in preview.text
+    assert api_client.get("/api/ops/config").status_code == 401
     assert not FakeTmsClient.writes
     with api_client.test_session() as db:
         assert db.scalar(select(Conversation)) is None

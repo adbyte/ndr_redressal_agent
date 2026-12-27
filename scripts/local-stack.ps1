@@ -87,7 +87,7 @@ if ($listeners | Where-Object { $_.Port -in 3000, 8000 }) {
 New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
 $env:INPROCESS_WORKERS = 'false'
 $env:FRONTEND_ORIGIN = 'http://localhost:3000'
-$env:NEXT_PUBLIC_API_BASE_URL = 'http://127.0.0.1:8000'
+$env:API_ORIGIN = 'http://127.0.0.1:8000'
 $started = @()
 try {
     $started += Start-StackProcess 'backend' $python '-m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log' $backend

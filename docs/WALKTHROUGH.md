@@ -2,6 +2,8 @@
 
 ## Main demo
 
+Start with the [guest console](https://ndr-redressal-agent.vercel.app/demo) in a fresh browser. Inspect the simulated timeout from queue to conversation, ledger and timeline. Then switch to the protected operator console for a real sandbox case. See the [release and demo checklist](RELEASE_CHECKLIST.md) for the preflight.
+
 Open **Demo Lab → Active sandbox chats**, choose the **Hindi incorrect address** case
 and click **Reply as customer**. Use **Fill missing demo chats** if the inbox is empty.
 Point out the agent's first message, already saved in the simulator. Type
@@ -14,7 +16,7 @@ sync. The evaluator has a separate entry point that loads an existing AWB with
 the evaluator's sandbox key. Both use the same chat and action workflow. The
 scripted scenario cards replay predefined customer turns for repeatable checks.
 The public timeout replay is a fixture. The customer channel in this pilot is
-the web chat.
+the web chat. In Settings, show a fictional brand's opening tone, supported languages and action allowlist. Explain that the workflow checks the latest policy at execution and STOP applies to every brand.
 
 | Minutes | Show | Explain |
 |---|---|---|

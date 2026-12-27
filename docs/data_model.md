@@ -115,10 +115,17 @@ restarts and future NDR events for the same phone number.
 
 ### `integration_states`
 
-Persistent integration health keyed by `name` (currently `tms`): `status`
+Persistent integration health keyed by `name`: `status`
 (`unknown`/`healthy`/`degraded`/etc.), `last_success_at`, `last_attempt_at`,
 `last_error`, `detail` JSON, `updated_at`. Used by `/health/ready` and
 `/api/v1/integrations/tms/health`; never stores API keys.
+
+Brand overrides use a separate `brand-policy:` key with a digest of the exact
+brand name. Each row's detail contains only the brand name and validated tone,
+languages and action allowlist. The operator settings API reads or removes these
+rows, and the workflow reads them before opening, replying, sending a reminder
+or executing a recovery action. `updated_at` records the last edit. Full policy
+edit history and per-operator identity are outside the current pilot.
 
 ### `alembic_version`
 

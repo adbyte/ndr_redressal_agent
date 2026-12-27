@@ -12,8 +12,11 @@ for name in ("PROJECT_CONTEXT", "API_REFERENCE", "DEVELOPMENT_LOG", "AUDIT_REPOR
              "AI_USAGE", "DEPLOYMENT", "WALKTHROUGH"):
     if not (root / "docs" / f"{name}.md").is_file():
         raise SystemExit(f"Missing {name}")
-for command in ("scripts.api_reference --check", "ruff check .", "ruff format --check .",
-                "mypy app scripts", "pytest -q", "scripts.evaluate_samples"):
+checks = ["scripts.api_reference --check", "ruff check .", "ruff format --check .",
+          "mypy app scripts", "pytest -q", "scripts.dialogue_eval --mode offline"]
+if (root / "data/raw/challenge-pack/sample_conversations.jsonl").is_file():
+    checks.append("scripts.evaluate_samples")
+for command in checks:
     subprocess.run([sys.executable, "-m", *command.split()], cwd=root / "backend",
                    env=env, check=True, stdout=subprocess.DEVNULL if command == "scripts.evaluate_samples" else None)
 for script in ("lint", "typecheck", "test", "build"):

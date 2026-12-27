@@ -119,7 +119,7 @@ Notable test cases include 21 conversations with no customer turns, 11 address c
 ### Good to have
 
 - [ ] **G1 — Evaluation harness:** Run all 300 labeled conversations, report outcome accuracy by action, language, and reason, and calculate cost per rescued shipment. Include failures and abstentions in the report rather than hiding them.
-- [ ] **G2 — Per-brand configuration:** Configure tone, supported languages, and allowed actions per brand, with safe defaults and validation.
+- [x] **G2 — Per-brand configuration:** Protected Settings editor and environment fallback for tone, supported languages and allowed actions. Verify the editor on the target deployment before the walkthrough.
 
 ### Bonus
 

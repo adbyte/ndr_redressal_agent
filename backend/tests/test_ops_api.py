@@ -121,6 +121,93 @@ def _start(api_client, awb: str) -> str:
     return response.json()["conversation_id"]
 
 
+def test_saved_brand_policy_controls_new_conversations_and_confirmed_writes(api_client):
+    route = "/api/ops/brand-policies"
+    headers = {"X-Ops-Token": "test-ops-token"}
+    query = {"brand": "Test brand"}
+    policy = {"tone": "warm", "languages": ["en"], "actions": ["reattempt"]}
+    assert api_client.get(route).status_code == 401
+    assert api_client.put(route, params=query, json=policy).status_code == 401
+    assert (
+        api_client.put(route, headers=headers, params=query, json={"tone": "warm"}).status_code
+        == 422
+    )
+    assert (
+        api_client.put(
+            route, headers=headers, params=query, json={**policy, "languages": []}
+        ).status_code
+        == 422
+    )
+    assert api_client.put(route, headers=headers, params=query, json=policy).status_code == 200
+    stored = api_client.get(route, headers=headers).json()["overrides"]["Test brand"]
+    assert stored == {"source": "saved", "policy": policy}
+
+    FakeApiTmsClient.language = "ta"
+    unsupported = _start(api_client, "BRAND-LANGUAGE")
+    assert api_client.get(f"/api/chat/{unsupported}").json()["status"] == "needs_human"
+    FakeApiTmsClient.language = "en"
+    started = api_client.post(
+        "/api/eval/conversations", json={"awb": "BRAND-ACTION", "tms_api_key": "test-key"}
+    ).json()
+    assert started["messages"][0]["text"].startswith("Hello!")
+    message_route = f"/api/eval/conversations/{started['conversation_id']}/messages"
+    assert (
+        api_client.post(message_route, json={"text": f"{_valid_date()} morning"}).status_code == 200
+    )
+    assert (
+        api_client.put(
+            route, headers=headers, params=query, json={**policy, "actions": []}
+        ).status_code
+        == 200
+    )
+    assert api_client.post(message_route, json={"text": "Yes, correct"}).status_code == 200
+    assert not FakeApiTmsClient.writes
+    assert api_client.post(message_route, json={"text": "STOP"}).status_code == 200
+    assert [write[1] for write in FakeApiTmsClient.writes] == ["opt_out"]
+
+    assert api_client.delete(route, params=query).status_code == 401
+    reset = api_client.delete(route, headers=headers, params=query)
+    assert reset.status_code == 200 and "Test brand" not in reset.json()["overrides"]
+
+
+def test_queue_age_and_due_operator_reminder(api_client):
+    first = _start(api_client, "AGE-FIRST")
+    replied = _start(api_client, "AGE-SECOND")
+    _start(api_client, "AGE-RECENT")
+    with api_client.test_session() as db:
+        db.get(Shipment, "AGE-FIRST").attempted_at = workflow.utcnow() - timedelta(hours=4)
+        second = db.get(Shipment, "AGE-SECOND")
+        second.attempted_at = None
+        second.created_at = workflow.utcnow() - timedelta(hours=3)
+        db.commit()
+    result = api_client.get("/api/v1/ndrs?min_age_minutes=120&sort=oldest", headers=OPS_HEADERS)
+    assert [row["awb"] for row in result.json()["items"]] == ["AGE-FIRST", "AGE-SECOND"]
+
+    route = f"/api/ops/conversations/{first}/reminder"
+    assert api_client.post(route).status_code == 401
+    assert api_client.post(route, headers=OPS_HEADERS).status_code == 409
+    api_client.post(f"/api/eval/conversations/{replied}/messages", json={"text": "hello"})
+    with api_client.test_session() as db:
+        for key in (first, replied):
+            db.get(Conversation, key).next_reminder_at = workflow.utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert (
+        api_client.post(
+            f"/api/ops/conversations/{replied}/reminder", headers=OPS_HEADERS
+        ).status_code
+        == 409
+    )
+    sent = api_client.post(route, headers=OPS_HEADERS)
+    assert sent.json() == {"status": "recorded", "channel": "simulator"}
+    assert api_client.post(route, headers=OPS_HEADERS).status_code == 409
+    detail = api_client.get(f"/api/v1/conversations/{first}", headers=OPS_HEADERS).json()
+    assert detail["reminder_count"] == 1
+    assert detail["status"] == "needs_human"
+    assert not FakeApiTmsClient.writes
+    with api_client.test_session() as db:
+        assert workflow.mark_reminders(db) == 0
+
+
 def test_health_liveness_and_readiness(api_client):
     live = api_client.get("/health/live")
     assert live.status_code == 200

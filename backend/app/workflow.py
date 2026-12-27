@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app import dialogue, llm, order_context, practice
+from app import brand_policy, dialogue, llm, order_context, practice
 from app.config import settings
 from app.models import (
     ActionRecord,
@@ -458,8 +458,8 @@ def start_conversation(db: Session, ndr: dict, api_key: str) -> tuple[Conversati
     add_timeline(
         db, awb, "ndr.received", conversation_id=conversation.id, detail={"reason_code": reason}
     )
-    policy = settings.brand_policies.get(shipment.brand)
-    if policy and language not in policy.languages:
+    policy = brand_policy.effective(db, shipment.brand)
+    if language not in policy.languages:
         _handoff_to_human(db, conversation, reason="brand_language")
         db.commit()
         return conversation, None
@@ -471,7 +471,7 @@ def start_conversation(db: Session, ndr: dict, api_key: str) -> tuple[Conversati
     if identity:
         greeting, body = re.split(r"(?<=[.।])\s+", text, maxsplit=1)
         text = f"{greeting} {identity} {body}"
-    if policy and policy.tone == "warm":
+    if policy.tone == "warm":
         text = {"en": "Hello! ", "hinglish": "Namaste! ", "hi": "नमस्ते! ", "ta": "வணக்கம்! "}[
             language
         ] + text
@@ -931,6 +931,9 @@ async def _confirm_address(db: Session, conversation: Conversation) -> str:
             "expires": utcnow().timestamp() + 120,
         }
         conversation.pending_action = pending
+        add_timeline(
+            db, conversation.awb, "pincode.serviceability_verified", conversation_id=conversation.id
+        )
     conversation.phase = "confirming"
     return _copy(
         lang,
@@ -1047,8 +1050,7 @@ async def _commit_action(
     action: str,
     payload: dict,
 ) -> str:
-    policy = settings.brand_policies.get(shipment.brand)
-    if action != "opt_out" and policy and action not in policy.actions:
+    if action != "opt_out" and action not in brand_policy.effective(db, shipment.brand).actions:
         conversation.pending_action = None
         _handoff_to_human(db, conversation, reason="brand_action")
         db.commit()
@@ -1782,8 +1784,7 @@ async def _resolve_with_interpretation(
         }
     )
     language = decision.interpretation.language
-    brand_policy = settings.brand_policies.get(shipment.brand)
-    if language and (not brand_policy or language in brand_policy.languages):
+    if language and language in brand_policy.effective(db, shipment.brand).languages:
         conversation.language = language
     reply = await _apply_model_interpretation(
         db, conversation, shipment, text, decision.interpretation
@@ -1866,8 +1867,8 @@ async def _handle_customer_message(
         db.commit()
         return [reply]
 
-    brand_policy = settings.brand_policies.get(conversation.shipment.brand)
-    if brand_policy and lang not in brand_policy.languages:
+    effective_policy = brand_policy.effective(db, conversation.shipment.brand)
+    if lang not in effective_policy.languages:
         _handoff_to_human(db, conversation, reason="brand_language")
         db.commit()
         return []
@@ -2101,6 +2102,17 @@ async def _handle_customer_message(
             conversation_id=conversation.id,
             detail=detail,
         )
+
+    proposed_action = (conversation.pending_action or {}).get("type")
+    if (
+        conversation.status == "active"
+        and conversation.phase == "confirming"
+        and proposed_action
+        and proposed_action not in effective_policy.actions
+    ):
+        conversation.pending_action = None
+        _handoff_to_human(db, conversation, reason="brand_action")
+        reply = _copy(lang, "handoff")
 
     if (
         reply in {_copy(lang, "redirect"), _copy(lang, "no_promise")}
@@ -2387,7 +2399,11 @@ async def _resolve_intent(
 
 
 def mark_reminders(
-    db: Session, now: datetime | None = None, *, conversation_id: str | None = None
+    db: Session,
+    now: datetime | None = None,
+    *,
+    conversation_id: str | None = None,
+    source: str = "scheduler",
 ) -> int:
     now = now or utcnow()
     conversations = db.scalars(
@@ -2399,26 +2415,40 @@ def mark_reminders(
             Conversation.opted_out.is_(False),
             Conversation.reminder_count == 0,
             Conversation.next_reminder_at <= now,
+            Conversation.shipment.has(Shipment.status == "open"),
+            ~Conversation.messages.any(Message.role == "customer"),
             *([Conversation.id == conversation_id] if conversation_id else []),
         )
         .with_for_update(skip_locked=True)
     ).all()
+    sent = 0
     for conversation in conversations:
+        customer_hash = conversation.shipment.customer_key_hash
+        if customer_hash and db.get(CustomerSuppression, customer_hash):
+            conversation.next_reminder_at = None
+            continue
+        if (
+            conversation.language
+            not in brand_policy.effective(db, conversation.shipment.brand).languages
+        ):
+            _handoff_to_human(db, conversation, reason="brand_language")
+            continue
         message = _copy(conversation.language, "no_reply_reminder")
         add_message(db, conversation.id, "assistant", message)
         conversation.reminder_count = 1
         conversation.status = "needs_human"
         conversation.human_takeover = False
         conversation.next_reminder_at = None
+        sent += 1
         add_timeline(
             db,
             conversation.awb,
             "reminder.sent_handoff",
             conversation_id=conversation.id,
-            detail={"reminder_count": 1},
+            detail={"reminder_count": 1, "source": source, "channel": "simulator"},
         )
     db.commit()
-    return len(conversations)
+    return sent
 
 
 async def reconcile_action(

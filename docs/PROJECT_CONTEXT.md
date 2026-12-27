@@ -11,8 +11,10 @@ evaluator routes and matched the independent TMS lookup. See [release evidence](
 for the deployed revision and verified checks.
 
 Start with [architecture](../ARCHITECTURE.md) and [release evidence](TEST_REPORT.md).
-The Next.js login has a disposable timeout replay. Operators authenticate with a
-session token to access the queue, messages, timeline, actions, demo lab and analytics.
+The public homepage links to a guest console at `/demo`. Guests can inspect a
+disposable timeout case in the queue, conversation, action ledger and timeline.
+Operators authenticate separately to access real queue, messages, timeline, actions,
+demo lab and analytics.
 Customer chat uses a conversation link. Treat these links as sensitive capabilities.
 Evaluator requests and chat share FastAPI workflow rules and TMS reconciliation.
 
@@ -32,15 +34,17 @@ Curated replies cover English, Hinglish, Hindi and Tamil.
   opt-out and reminder handoff. llm.py handles optional interpretation.
 - tms.py handles retries and pagination. reconcile.py verifies shipment evidence.
 - models.py, db.py and Alembic own storage. worker.py supports persistent and scheduled execution.
-- frontend/components holds the console. frontend/lib/api.ts selects the origin.
+- frontend/components holds the console. Next.js rewrites same-origin API calls to
+  the server-side `API_ORIGIN`. Local development defaults to the backend on port 8000.
 - The [endpoint reference](API_REFERENCE.md) includes the maintained behavioral contract.
   Update api_contract.md then regenerate on API changes.
 - [Development log](DEVELOPMENT_LOG.md), [audit](AUDIT_REPORT.md) and
   [roadmap](ROADMAP.md) capture release decisions. Update them with every meaningful change.
 
-Brand overrides are opt-in via BRAND_POLICIES JSON, exact brand names, standard or
-warm opening, language set and action allowlist. Unsupported languages route to
-a human. Disallowed actions are blocked at execution. STOP is unconditional.
+Operators can set brand overrides in Settings. Policies resolve by exact TMS
+brand, with saved database settings ahead of `BRAND_POLICIES` JSON and pilot
+defaults. Tone applies to new openings. Unsupported languages route to a human.
+Disallowed actions are blocked before confirmation and at execution. STOP is unconditional.
 The demo lab separates fictional customers because the sandbox reuses contact data.
 Real customer opt-outs remain persistent.
 

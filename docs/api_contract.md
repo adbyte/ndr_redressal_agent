@@ -153,7 +153,8 @@ provided for most routes as noted.
 
 - `GET /api/ops/shipments` or `GET /api/v1/ndrs`
   - Query: `status` (open/closed), `reason`, `brand`, `language`, `needs_human`,
-    `action_status`, `outcome`, `search` (AWB/NDR/phone-safe search), `date_from`,
+    `action_status`, `outcome`, `search` (partial AWB), `min_age_minutes` (positive integer),
+    `sort=oldest` (by failed-at timestamp, falling back to creation), `date_from`,
     `date_to`, `page`, `per_page`.
   - Returns paginated shipment rows with masked AWB (`awb_masked`), reason, city,
     language, status, conversation id/status, `needs_human`, `human_takeover`,
@@ -287,9 +288,20 @@ the selected `range` and metric definitions/status metadata.
 - Simulator traffic is identified by `channel_mode: "simulator"` and channel notes;
   no WhatsApp/SMS delivery is claimed.
 
+## Brand policies
+
+- `GET /api/ops/brand-policies` requires the operator token. Returns `defaults` and `overrides` keyed by exact brand name. Each override contains `policy` and `source` (`environment` or `saved`).
+- `PUT /api/ops/brand-policies?brand=...` requires the operator token and a full body with `tone`, `languages`, and `actions`. Tone is `standard` or `warm`. At least one of `en`, `hi`, `hinglish`, or `ta` is required. Allowed action values are `reattempt`, `address_update`, `prepaid`, and `rto`. An empty action list blocks recovery writes. The response has the same shape as GET.
+- `DELETE /api/ops/brand-policies?brand=...` clears the saved override and returns the resulting configuration. Resolution uses a saved override, then environment policy, then pilot defaults. STOP always applies. The action is checked again immediately before execution.
+
+## PIN serviceability and due reminders
+
+- Address recovery verifies PIN serviceability through the sandbox TMS before requesting confirmation. It rejects an out-of-area PIN and requests a correction. Unavailable or ambiguous checks hand off for review. A short-lived check is scoped to the proposed PIN. The timeline records a successful check without echoing the PIN.
+- `POST /api/ops/conversations/{conversation_id}/reminder` requires the operator token and uses the same persistent one-reminder guard as the worker. It records the standard reminder in the web simulator and moves the case to human review. It returns 409 when the reminder is early, already sent, or the conversation is ineligible. Replies, STOP or customer suppression, closed shipments, and human takeover prevent a reminder. No external messaging provider is called.
+
 ## Public preview and scheduler
 
-- POST /api/preview takes no body. The login screen replays a single lost-response case in disposable SQLite. Returns opening, reply, status and events. No TMS or hosted model calls.
+- POST /api/preview takes no body and requires no sign-in. It replays a fixed lost-response case in disposable SQLite. Returns opening, reply, status and events plus a synthetic case with shipment, conversation messages, action summary and timeline event names. No TMS or hosted model calls. The guest console at `/demo` uses this route exclusively; operator endpoints require separate authorization.
 - POST /internal/worker/tick on the backend only requires Authorization Bearer with SCHEDULER_TOKEN. Unauthenticated requests receive 404. Disabled mode or missing TMS configuration returns 503. A concurrent transaction returns busy. A successful batch returns reminder count, reconciliation totals and poll counts. This operation can persist reminders and import sandbox shipments.
 - Scheduled ingestion reads page one plus at most one rotating backlog page, with up to 25 records per page. The next backlog page is recorded after successful processing. The manual sync stays available for a full scan.
 - POST /api/eval/conversations returns 409 when a previously bound shipment belongs to a different key. Validation responses omit submitted values.

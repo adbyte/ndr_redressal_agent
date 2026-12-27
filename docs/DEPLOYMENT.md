@@ -6,10 +6,13 @@ Target topology only. Record verified URLs and the release SHA in TEST_REPORT.md
    check both CI workflows, including the disposable PostgreSQL migration job.
 2. Create a free Supabase project. Disable the public Data API for this database
    or isolate application tables from exposed schemas. Enable Cron, pg_net and Vault.
-   Copy the IPv4 session pooler URI on port 5432. Use postgresql+psycopg://,
-   URL-encode the password and require TLS with sslmode=require. Keep it server-side.
+   Use the IPv4 transaction pooler URI on port 6543 for the hosted API. Use
+   `postgresql+psycopg://`, URL-encode the password and require TLS with
+   `sslmode=require`. Keep it server-side. Keep the session pooler on port 5432
+   for local migrations. The hosted connection uses the Supabase pool directly
+   and disables Psycopg prepared statements on the transaction port.
 3. Import the repository into Vercel, root directory frontend, Next.js preset.
-   Reserve the production hostname. Leave NEXT_PUBLIC_API_BASE_URL unset.
+   Reserve the production hostname. Browser API requests use the frontend origin.
 4. Import a second Vercel project using the backend directory and FastAPI preset.
    Keep the runtime dependencies and `app.main:app` entrypoint in `backend/pyproject.toml`.
    A Vercel build can finish without validating the app import. Check `/health/ready`
@@ -21,7 +24,8 @@ Target topology only. Record verified URLs and the release SHA in TEST_REPORT.md
    Run Alembic separately before publishing each schema change.
 5. Set API_ORIGIN in the frontend project to the Vercel backend HTTPS origin
    and redeploy the frontend. Allow public access to the landing page and exact
-   evaluator endpoints. Keep the operator token in the backend project.
+   evaluator endpoints. The public replay is separate from operator sign-in.
+   Keep the operator token in the backend project.
 6. In Supabase Vault add ndr_api_origin (backend Vercel origin without a trailing
    slash) and ndr_scheduler_token (backend SCHEDULER_TOKEN). Run deploy/schedule.sql.
    Verify two successful POST results five minutes apart in net._http_response.

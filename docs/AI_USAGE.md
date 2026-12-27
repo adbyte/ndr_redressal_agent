@@ -44,3 +44,11 @@ data were used.
 ## 26 December 2026 · Demo Lab
 
 Codex simplified Demo Lab, moved scripted check descriptions into DEMO_LAB.md and extended the mock inbox test for active-only results, history retention and replacement chats.
+
+## Release review and brand policy editor
+
+Codex reviewed the tracked files, moved the supplied pack outside the public tree,
+wrote the discovery and architecture handoff, and extended the existing brand
+policy engine with a protected editor and regression checks. It proposed a
+read-only reschedule evidence review and a synthetic policy preview as optional
+follow-ups. The release checks use synthetic cases and the private supplied corpus.

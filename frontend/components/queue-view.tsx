@@ -28,6 +28,8 @@ type QueueFilters = {
   outcome: string;
   date_from: string;
   date_to: string;
+  min_age_minutes: string;
+  sort: "" | "oldest";
 };
 
 const emptyFilters: QueueFilters = {
@@ -41,6 +43,8 @@ const emptyFilters: QueueFilters = {
   outcome: "",
   date_from: "",
   date_to: "",
+  min_age_minutes: "",
+  sort: "",
 };
 
 export default function QueueView({
@@ -69,6 +73,8 @@ export default function QueueView({
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [queueCheckedAt, setQueueCheckedAt] = useState(() => Date.now());
+  const selectedConversationStatus = data?.items.find((item) => item.awb === selectedAwb)?.conversation_status;
 
   useEffect(() => {
     if (focusAwb) setSelectedAwb(focusAwb);
@@ -114,8 +120,11 @@ export default function QueueView({
         if (filters.outcome) query.set("outcome", filters.outcome);
         if (filters.date_from) query.set("date_from", filters.date_from);
         if (filters.date_to) query.set("date_to", filters.date_to);
+        if (filters.min_age_minutes) query.set("min_age_minutes", filters.min_age_minutes);
+        if (filters.sort) query.set("sort", filters.sort);
         const next = await apiRequest<ShipmentPage>(`/api/v1/ndrs?${query}`, {}, token);
         setData(next);
+        setQueueCheckedAt(Date.now());
         setSelectedAwb((current) => {
           if (current) return current;
           return next.items[0]?.awb ?? null;
@@ -160,7 +169,7 @@ export default function QueueView({
     return () => {
       active = false;
     };
-  }, [selectedAwb, token, refreshNonce]);
+  }, [selectedAwb, token, refreshNonce, selectedConversationStatus]);
 
   function updateFilter<K extends keyof QueueFilters>(key: K, value: QueueFilters[K]) {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -199,6 +208,22 @@ export default function QueueView({
         }
       >
         <div className="filter-grid">
+          <label className="field">
+            <span>NDR age</span>
+            <select value={filters.min_age_minutes} onChange={(event) => updateFilter("min_age_minutes", event.target.value)}>
+              <option value="">Any age</option>
+              <option value="30">30 minutes or more</option>
+              <option value="120">2 hours or more</option>
+              <option value="1440">24 hours or more</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Sort by</span>
+            <select value={filters.sort} onChange={(event) => updateFilter("sort", event.target.value === "oldest" ? "oldest" : "")}>
+              <option value="">Recently updated</option>
+              <option value="oldest">Oldest NDR first</option>
+            </select>
+          </label>
           <label className="field field-wide">
             <span>Search AWB</span>
             <input
@@ -472,6 +497,16 @@ export default function QueueView({
                         </p>
                       )}
                       <div className="mini-card-actions">
+                        {conversation.reminder_count > 0 && <span className="muted">Reminder recorded in chat</span>}
+                        {detail.shipment.status === "open" && !detail.shipment.suppressed &&
+                          conversation.status === "active" && !conversation.opted_out &&
+                          !conversation.human_takeover && !conversation.reminder_count &&
+                          !conversation.last_customer_message_at && conversation.next_reminder_at &&
+                          <span className="muted">
+                            {Date.parse(conversation.next_reminder_at) <= queueCheckedAt
+                              ? "Reminder due on the next scheduled run"
+                              : `Automatic reminder scheduled for ${formatDateTime(conversation.next_reminder_at)}`}
+                          </span>}
                         <button
                           className="secondary compact"
                           onClick={() => onOpenConversation(conversation.id)}

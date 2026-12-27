@@ -2,6 +2,8 @@ import asyncio
 import json
 from collections import Counter, defaultdict
 
+import pytest
+
 from app import llm, workflow
 from scripts.evaluate_samples import (
     DEFAULT_DATA,
@@ -9,6 +11,10 @@ from scripts.evaluate_samples import (
     SPLIT_NAMES,
     assign_splits,
     evaluate,
+)
+
+pytestmark = pytest.mark.skipif(
+    not DEFAULT_DATA.is_file(), reason="private challenge corpus unavailable"
 )
 
 

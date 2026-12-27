@@ -15,16 +15,27 @@ if ENV_FILE.exists():
             os.environ.setdefault(match.group(1), match.group(2).strip("\"'"))
 
 
+BrandTone = Literal["standard", "warm"]
+BrandLanguage = Literal["en", "hi", "ta", "hinglish"]
+BrandAction = Literal["reattempt", "address_update", "prepaid", "rto"]
+
+
 class BrandPolicy(BaseModel):
     model_config = {"extra": "forbid"}
-    tone: Literal["standard", "warm"] = "standard"
-    languages: set[Literal["en", "hi", "ta", "hinglish"]] = {"en", "hi", "ta", "hinglish"}
-    actions: set[Literal["reattempt", "address_update", "prepaid", "rto"]] = {
+    tone: BrandTone = "standard"
+    languages: set[BrandLanguage] = Field(default={"en", "hi", "ta", "hinglish"}, min_length=1)
+    actions: set[BrandAction] = {
         "reattempt",
         "address_update",
         "prepaid",
         "rto",
     }
+
+
+class BrandPolicyUpdate(BrandPolicy):
+    tone: BrandTone = Field()
+    languages: set[BrandLanguage] = Field(min_length=1)
+    actions: set[BrandAction] = Field()
 
 
 class Settings(BaseSettings):

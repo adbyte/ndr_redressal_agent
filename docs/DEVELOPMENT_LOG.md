@@ -176,3 +176,86 @@ and allowed the five-minute Cron job to be enabled. Both hosted evaluator routes
 completed a confirmed reattempt for a new authenticated demo shipment. A separate
 TMS shipment lookup matched the confirmed date and slot. No shipment delivery
 outcome was inferred from that reattempt.
+
+## Public entry and database recovery
+
+Both deployed health routes reported HTTP 503 after Supabase's session pool
+reached its client connection limit. Codex verified the transaction pooler and
+switched the hosted backend to it. The hosted SQLAlchemy client now returns
+connections directly to Supavisor and disables prepared statements on that port.
+No schema change. Keep local Alembic on the session pooler. To roll back, revert
+the backend deployment and update the connection URL together.
+
+The landing page now opens with the public simulated timeout replay and a
+collapsed operator sign-in. A transient API failure no longer discards a saved
+operator session. Only a 401 or 403 clears it. Verified the guest entry in a fresh
+Chrome profile, readiness and the guest replay, protected operator routes, queue,
+metrics, conversations, ledger, analytics, Demo Lab and a healthy TMS sync.
+Frontend lint and type checks and the two backend database tests passed.
+
+## Guest console
+
+The homepage's public demo link now opens `/demo`. It provides a queue,
+conversation, action ledger and event timeline for one synthetic timeout case.
+The browser reads a whitelisted case from the existing isolated preview endpoint.
+Real operator endpoints still require authentication under MASTER_SPEC.md §11.2.
+The public case used no hosted model, TMS credentials, live shipment or shared
+database. No database migration or evaluator contract changes. The isolated
+preview regression, frontend lint, TypeScript and API reference verification passed.
+Deployed both projects and verified the homepage-to-console click and all four
+guest views in a fresh Chrome profile. The public readiness route returned 200
+and the live conversation list returned 401 without operator credentials.
+
+## Guest preview routing
+
+The local frontend called port 8000 directly, and the stale local backend still
+returned the old preview response without `case`. Changed the browser client to
+use the frontend origin and configured Next.js to proxy local development to
+the loopback backend. The managed stack sets server-side `API_ORIGIN`. Restarted
+both local processes and redeployed the frontend on Vercel. Frontend lint, type
+checking and the Vercel build passed. No evaluator or database changes.
+Allowed the numeric loopback hostname for local Next.js development assets.
+Verified in Chrome that the demo and conversation render through same-origin
+preview requests at `localhost:3000`, `127.0.0.1:3000`, and the public Vercel URL.
+
+## Release review and G2 · 27 December 2026
+
+Moved the supplied challenge pack to ignored `data/raw/challenge-pack/`, retained
+aggregate evaluation evidence and changed public CI to run its own synthetic
+matrix. Local owners with the private corpus still run the 300-case regression.
+The cleanup does not remove data from older Git commits.
+
+Added the protected Settings editor and persisted exact-brand overrides in
+`integration_states`. A saved policy takes precedence over deployment settings.
+Checks apply at openings, automated turns, reminders and action execution. STOP
+remains unconditional. No schema change. To roll back a policy, reset its override;
+to roll back the release, restore both Vercel revisions together and keep prior
+credentials and database schema. See TEST_REPORT.md for local and hosted results.
+
+## Queue aging and reminders
+
+Added age thresholds and oldest-first sorting before queue pagination. Age is
+measured from the failed attempt, with record creation as the fallback. Operators
+can record a due reminder from the ticket using the scheduler's existing slot.
+The path requires a protected operator session, shares the database lock and
+persistent count with Cron, and checks that the shipment is open, unanswered,
+unsuppressed and outside human takeover. The reminder remains simulator-only.
+Release to automation no longer re-arms no-reply reminders after a customer turn.
+Successful PIN checks now add an audit event without recording the PIN in it.
+The sandbox returned serviceable for 411021 and out-of-area for 411001. A
+transient failure on 999999 initially returned 503, then returned unserviceable
+on a subsequent lookup. No schema or evaluator contract change.
+Backend suite passed 109 tests with one PostgreSQL-only skip, and the public
+dialogue matrix passed 260 cases with zero early writes. Frontend lint, type
+checks, six tests and production build passed after moving the UI clock into
+state. Deployed both projects. Verified age filtering and sorting in hosted
+Chrome, the protected reminder endpoint, and queue readiness. The reminder
+send and repeat refusal were exercised in the isolated API regression.
+
+## Automatic reminder status
+
+The queue shows the scheduled, due or recorded reminder state. It no longer
+prompts an operator to trigger the worker's reminder. When the latest conversation
+status changes in the refreshed queue, the selected ticket reloads its detail.
+The hosted five-minute job was active and returned HTTP 200 on four consecutive
+runs. The audit contained five scheduler-sourced reminders in the preceding day.

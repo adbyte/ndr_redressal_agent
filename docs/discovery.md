@@ -1,60 +1,39 @@
-# Dellivery NDR Rescue Pilot — Discovery
+# Dellivery NDR recovery pilot
 
-## Users and current workflow
+## The work to improve
 
-- **COD customer:** needs a quick, understandable way to resolve a failed delivery in their preferred language.
-- **NDR desk (40 agents, Gurugram):** currently calls customers from a spreadsheet, reaches about 35%, and often reaches them after return processing has started.
-- **Ops leadership / brands:** need lower RTO, visible case outcomes, controlled promises, and a clear cost per rescued shipment.
-- **TMS and courier teams:** need one accurate, confirmed action per shipment so courier runs are not double-booked.
+A failed delivery starts a race between customer contact and return processing. The brief describes a 40-person desk in Gurugram working from spreadsheets. It reaches about 35% of customers, often after return processing has started. The customer needs to know which order this is and what can still change. The desk needs to see what the customer agreed to and what the courier system recorded.
 
-An NDR is a non-delivery report after an unsuccessful attempt. The business brief says about 18% of COD shipments fail on the first attempt; the pilot-brand RTO baseline is separately 31%. Each RTO costs a brand about ₹150–₹200.
+The brief puts first-attempt COD failure at about 18% and pilot-brand RTO at 31%. Those figures use different denominators. A return costs the brand approximately ₹150–₹200 in two-way freight. These are supplied baselines, not measured outcomes of this build.
 
-## Pilot goal and measures
+## Scope and decisions
 
-The pilot should contact each NDR customer within 30 minutes, resolve eligible cases in a language the customer understands, write confirmed outcomes to the TMS, and allow an operator to take over.
+| Failed-delivery reason | Recovery path | Point of operator intervention |
+|---|---|---|
+| Customer unreachable or future delivery requested | Collect an eligible day and time slot, then request confirmation. | Invalid or unclear request, unanswered reminder, or uncertain TMS result. |
+| Address issue | Collect the relevant address fields, verify PIN serviceability, then request confirmation. | PIN check unavailable or address remains ambiguous. |
+| COD not ready | Offer online payment or another delivery day. Confirm any payment conversion. | Unverified payment state or an unresolved request. |
+| Customer refused | Clarify ambiguous refusal, then confirm return if the customer insists. | Unresolved refusal or a blocked brand action. |
 
-**Four-week success targets**
+English, Hinglish, Hindi and Tamil use one workflow. The interpreter can extract intent or recognize consent against a proposal. The application validates the proposal and owns execution. STOP suppresses future automation before attempting TMS opt-out. An unanswered conversation receives at most one reminder. Operators can pause automation and take over.
 
-- Pilot-brand RTO rate: 31% to below 24%.
-- Re-attempt success: above 70%.
-- Median time to resolve: under two hours.
-- Ops visibility: every case has a traceable conversation, outcome, and write-back state.
-- Cost: report cost per rescued shipment and explain any value above ₹10.
+The public guest console shows an isolated timeout case without a token. The operator console and sandbox evaluator are separate surfaces. The pilot uses web chat and includes no live WhatsApp, SMS or voice delivery. The workflow does not promise refunds, discounts, free delivery, or a courier arrival time.
 
-Measure contact rate, confirmed resolution, rescued shipment count/rate, re-attempt success, time to resolve, handoff volume, write failures/duplicates, STOP compliance, and estimated AI/communication cost separately. Do not equate first-attempt COD failure with pilot-brand RTO.
+## Pilot scorecard
 
-## Scope
+| Measure | Definition and source | Success criterion |
+|---|---|---|
+| Outreach within 30 minutes | Eligible failed deliveries with a real channel send within 30 minutes divided by eligible failures. Compare attempt and channel timestamps. | Brief objective. Simulator messages establish workflow timing only. |
+| Reattempt delivery success | Verified downstream deliveries divided by confirmed reattempts with sufficient follow-up. Use shipment events and action ledger. | Above 70% after cohorts mature. |
+| Return-to-origin rate | RTO shipments divided by eligible pilot shipments with sufficient follow-up. Compare like cohorts by reason and brand. | Below 24%, against the supplied 31% baseline. |
+| Resolution and workload | Median time from NDR receipt to disposition, unresolved age, and human handoffs per started conversation. Use event timestamps and operator history. | Median under two hours. Baseline handoff volume first. |
+| Cost per verified rescue | Available hosting, model, TMS, messaging and operator costs divided by verified delivered rescues. | Flag estimates and missing inputs. Review values above ₹10. |
+| Safety | Count unconfirmed writes, duplicate writes, post-STOP contact and unsupported claims of success. | Zero in the pilot. |
 
-- Ingest NDRs by paginated polling; use webhooks as a faster signal, not the sole source.
-- Resolve: unreachable/future delivery (valid slot), address issue (complete address and serviceable pincode), COD not ready (prepaid with consent), and refusal (confirm then RTO).
-- Support English, Hindi, Hinglish, and Tamil, including native-script Hindi and Tamil.
-- Write confirmed outcomes idempotently; keep an event timeline per shipment.
-- Provide customer chat, ops filters/detail/timeline, metrics, and human takeover.
-- Honor STOP with an opt-out write and suppression; send at most one no-reply reminder; close abusive exchanges politely.
+Report these by reason and language where there is enough volume. A confirmed reattempt is an action. A later verified delivery is the outcome. A change in RTO needs a comparable cohort before attributing it to the system.
 
-## Non-scope
+## Evidence and rollout
 
-- Replacing the TMS, courier app, or NDR desk.
-- Refunds, discounts, free delivery, autonomous policy exceptions, or scheduling outside today to three days ahead (excluding Sunday).
-- A real WhatsApp/voice provider in the first vertical slice; the assessment channel is a web chat.
-- Fine-tuning a model. Start with a controlled state machine and a single optional model provider behind a PII-redaction boundary.
+Start with synthetic workflows, then a fresh authorized sandbox shipment, then a small operator-supervised cohort with real channel delivery and verified outcomes. If the TMS is slow or the result is ambiguous, use the action ledger to review the confirmed request and recorded evidence before any retry. A single bad reschedule can double-book a courier, so the workflow records intent before sending and reconciles against the TMS.
 
-## Risks and mitigations
-
-| Risk | Mitigation |
-|---|---|
-| Dropped webhooks, paginated feed, 30 RPM limit, intermittent 500/429 | Poll all pages, shared limiter, bounded retry/backoff, honor `Retry-After`, and monitor sync lag. |
-| Lost write response could produce a duplicate courier booking | Reuse a durable idempotency key across retries; persist action intent/result and test ambiguous failures. |
-| Wrong/unserviceable address or unconfirmed slot | Validate required fields, check pincode serviceability, summarize action, and require customer confirmation before write. |
-| PII disclosure in model prompts/logs or public repo | Keep credentials and raw TMS exports local; avoid logging message bodies; redact before optional model use; expose ops data only behind an ops token. |
-| STOP, abuse, or no reply handled incorrectly | Suppress after STOP, close abuse without a write, send one reminder only, and route unresolved cases to ops. |
-| Model misreads a multilingual message | Use explicit outcome validation, a deterministic state machine, native-language templates, and human handoff on uncertainty. |
-| Five-day scope overrun | Deliver a single full vertical slice first, then broaden reason/language coverage and improve the console. |
-
-## Pilot operating decisions
-
-- A re-attempt requires date, slot, policy validation, and explicit confirmation.
-- Customer intent is not a successful outcome until the TMS write is confirmed.
-- Unknown pincode-serviceability responses fail closed and go to ops.
-- The reminder delay is configurable; default local pilot assumption is 30 minutes, followed by ops handoff.
-- The local demo uses SQLite; deployments should use PostgreSQL and a persistent worker/queue for polling and reminders.
+The [test report](TEST_REPORT.md) separates the supplied 300-case benchmark, synthetic dialogue harness, verified sandbox actions and public deployment checks. The [release checklist](RELEASE_CHECKLIST.md) records gaps before the walkthrough.

@@ -2,10 +2,11 @@
 .env.*
 !.env.example
 data/raw/
+/1797841775583-dellivery_pack_v1.1/
+/.venv/
+__pycache__/
 *.db
 backend/.venv/
-backend/__pycache__/
-backend/**/__pycache__/
 backend/.pytest_cache/
 backend/.ruff_cache/
 backend/.mypy_cache/

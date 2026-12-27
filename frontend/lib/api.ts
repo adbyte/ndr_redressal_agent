@@ -1,5 +1,9 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ??
-  (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000");
+export class ApiRequestError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
 
 export async function apiRequest<T>(
   path: string,
@@ -13,14 +17,14 @@ export async function apiRequest<T>(
   if (opsToken) {
     headers.set("X-Ops-Token", opsToken);
   }
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers, cache: "no-store" });
+  const response = await fetch(path, { ...options, headers, cache: "no-store" });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const message =
       (typeof body.detail === "string" && body.detail) ||
       body.error?.message ||
       `Request failed (${response.status})`;
-    throw new Error(message);
+    throw new ApiRequestError(message, response.status);
   }
   return response.json() as Promise<T>;
 }
